@@ -4,6 +4,7 @@
 // All rights reserved.
 //-+---+---+---+---+---+---+---+---+---|---+---+---+---+---+---+-==+---+---+---|---+---+---+---+---+---+---+---+---+---+---+---+---|
 
+#include "auaiexportcommand.h"
 #include "audesignerframe.h"
 //
 #include "auabout.h"
@@ -3581,6 +3582,9 @@ void AuDesignerFrame::CreateDesignerMenu()
 
 		m_Designer_ExportSTL = fileMenu->addAction(QIcon(":data/ScMesh.png"), tr("&Export STL..."), m_View,
 				SLOT(DesignerExportSTL()));
+
+		QAction* exportAi = fileMenu->addAction(QIcon(":data/ScMesh.png"), tr("Export for A&I..."));
+		connect(exportAi, &QAction::triggered, this, [this]() { AuAiExport::RunCommand(m_View); });
 
 		fileMenu->addSeparator();
 
