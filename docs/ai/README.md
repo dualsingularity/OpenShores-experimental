@@ -23,13 +23,18 @@
 * Keep room voids about 1.64 ft (0.5 m) inside walls. The bottom of the void is what characters stand on, so make
   it level with the visible floor.
 * Walk paths are used by NPCs only. Put them 1.64 ft (0.5 m) above the floor.
-* `room`: interior walls that a door can cut. Wound like a `mesh`. Give it a `"ref"` name.
+* `room`: interior walls that a door can cut. (A `hull` takes a `"ref"` too, for hull doors.) Wound like a `mesh`. Give it a `"ref"` name.
 * `door`: `{"type": "door", "walls": ["Aft", "Fore"], "min": [-3,-0.5,0.5], "max": [3,0.5,8.5], "automatic": true}`.
   `walls` names two rooms listed earlier. The box covers the doorway through both walls, with its bottom level with
   both floors. It is at least 5 ft wide, 6 ft high, and 4 ft thick at most. A box 8 ft high gives comfortable headroom. The importer leaves a 0.2 ft sill, cuts the
   rooms with the designer's jig cut, and links a room void and walk path to the door's open state. Rooms must be new
   parts in the same file; existing walls are not cut.
 * The door's open state is empty, as the jig cut leaves it, so an open door disappears. Animate it in the designer.
+* `hullDoor`: like `door`, but `walls` names a room and then a hull that has a `"ref"`:
+  `{"type": "hullDoor", "walls": ["Aft", "Hull"], "min": [7.5,-11,0.5], "max": [10.5,-5,8.5]}`. The box starts inside
+  the room wall and ends outside the hull. The importer adds a room void, hull void and walk path linked to the open
+  state, and marks the door as a hull door. The room's NPC path should end 3 ft inside the middle of the door (less
+  half its depth). See `examples/hull-door.json`.
 * NPC walk paths in the two rooms should end 3 ft beyond the middle of the wall (plus half its thickness), where the
   door's own path ends. See `examples/two-rooms-door.json`.
 * Preview starts the player at the helm. A ship with no helm yet starts at the design origin, as in `main`,
