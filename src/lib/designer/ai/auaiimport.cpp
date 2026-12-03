@@ -419,7 +419,11 @@ namespace
 				continue;
 			// Not foreach: copying a face list copies the faces.
 			for(AuScFaceList::iterator fi = faces.begin(); fi != faces.end(); ++fi)
-				(*fi)->TextureUnwrap((*fi)->TextureIndex(), TextureSize, false, 0, AuMatrix4x4());
+			{
+				// Align to the grid, or cut and slanted pieces come out rotated: +Z up the face, or +Y on floors and ceilings.
+				const int axis = std::fabs((*fi)->FaceNormal().z) > 0.99 ? 1 : 2;
+				(*fi)->TextureUnwrap((*fi)->TextureIndex(), TextureSize, true, axis, AuMatrix4x4());
+			}
 			part->SetFaces(faces);
 		}
 	}
