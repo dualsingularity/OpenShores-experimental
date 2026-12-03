@@ -26,6 +26,11 @@ other floor heights, wall gaps or door shapes.
 * Taller barriers (floor to about 6.5 ft above it) stand on their own in the cockpit and aft rooms.
 * A low barrier sits on the floor in the transporter room.
 
+### Reference: bundled spacecraft
+
+The blueprints in `resources/runtime/client/Blueprints` (`Spacecraft` and `Pirates`) are useful references. Of the 11
+checked, only the Atlantis has barriers (three, none linked to a part). Most ships manage without them.
+
 ### Caution: barriers linked to a door state
 
 From reading `main`, a barrier's linked state does not survive saving and loading: `AuScBarrier` writes a flag bit into
@@ -40,7 +45,9 @@ shows 74 on its hull door barriers.
 ## Other things to check per build
 
 * **Door animation:** an imported door's open state is empty, so the door disappears when open.
-* **Existing walls:** doors can only be cut into rooms and hulls that are in the same import file.
+* **Windows:** an imported window is a flat pane filling a box-shaped cut. Domes and other shaped canopies, like the
+  Atlantis domes, are not covered.
+* **Existing walls:** doors and windows can only be cut into rooms and hulls that are in the same import file.
 * **Taller or wider doors:** the box in the file sets the size. Keep it below the ceiling and within both walls.
 * **NPC walk paths:** needed for NPCs only; path ends must meet to connect.
 * **Helm and systems:** not imported yet. Without a helm, preview starts at the design origin.

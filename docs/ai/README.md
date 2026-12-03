@@ -35,6 +35,10 @@
   the room wall and ends outside the hull. The importer adds a room void, hull void and walk path linked to the open
   state, and marks the door as a hull door. The room's NPC path should end 3 ft inside the middle of the door (less
   half its depth). See `examples/hull-door.json`.
+* `window`: `{"type": "window", "walls": ["Fore", "Hull"], "through": "x", "min": [-10.5,4,3.5], "max": [-7.5,10,7]}`.
+  `walls` names a room, then a hull or another room. The box is a window jig passing along `through` (`x`, `y` or `z`),
+  cut with the designer's jig cut. Keep it inside the room's wall, clear of floor, ceiling and corners. A room and hull
+  get one pane at the hull; two rooms get a pane each. See `examples/windows.json`.
 * NPC walk paths in the two rooms should end 3 ft beyond the middle of the wall (plus half its thickness), where the
   door's own path ends. See `examples/two-rooms-door.json`.
 * Preview starts the player at the helm. A ship with no helm yet starts at the design origin, as in `main`,

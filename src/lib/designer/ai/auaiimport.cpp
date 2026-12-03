@@ -16,6 +16,8 @@
 // the two rooms with the designer's own jig cut, then a room void and walk path are linked to the door's open state.
 // "hullDoor" is the same, but its "walls" are a room and then a "hull" with a "ref". The box passes through the room wall and
 // out through the hull. It also gets a hull void linked to its open state, which makes it a hull door.
+// "window" is {"type":"window", "walls":["room","hullOrRoom"], "through":"x", "min":[x,y,z], "max":[x,y,z]}. The box is a window
+// jig cut through both walls with the designer's own jig cut. "through" is the axis the box passes along.
 // Coordinates are design coordinates in feet (+x left, +y front, +z up). Faces are flat, convex triangles or quads.
 #include "auaiimport.h"
 //
@@ -46,6 +48,7 @@ namespace
 	const double MinDoorWidth = 5;			// Feet.
 	const double MinDoorHeight = 6;			// Feet.
 	const double MaxDoorThickness = 4;		// Feet.
+	const double MinWindowSize = 0.5;		// Feet.
 	const double HullVoidInset = 1;			// Feet inside the sides of a hull doorway.
 	const double HullVoidReach = 4.6;		// Feet the hull void extends beyond a hull door, as on shipped designs.
 	const double HullPathReach = 1.5;		// Feet the walk path extends beyond a hull door.
@@ -317,6 +320,90 @@ namespace
 		return AddPart(path, obj, parts, error);
 	}
 
+	double Axis(const AuPoint& p, int axis)
+	{
+		return axis == 0 ? p.x : axis == 1 ? p.y : p.z;
+	}
+
+	bool ReadWindow(const QJsonObject& obj, AuScParts& parts, const RoomRefs& rooms, const RoomRefs& hulls, QString& error)
+	{
+		const QJsonArray walls = obj.value("walls").toArray();
+		const quint16 first = rooms.value(walls.at(0).toString());
+		const QString other = walls.at(1).toString();
+		const bool toHull = hulls.contains(other);
+		const quint16 second = toHull ? hulls.value(other) : rooms.value(other);
+		if(walls.size() != 2 || !first || !second || first == second)
+		{
+			error = "needs \"walls\" to name the \"ref\" of a room, then of a hull or another room, both listed before it";
+			return false;
+		}
+		const QString through = obj.value("through").toString();
+		const int axis = through == "x" ? 0 : through == "y" ? 1 : through == "z" ? 2 : -1;
+		AuPoint lo, hi;
+		if(axis < 0 || !ReadPoint(obj.value("min"), lo) || !ReadPoint(obj.value("max"), hi))
+		{
+			error = "needs \"through\" (x, y or z), and \"min\" and \"max\", each three numbers";
+			return false;
+		}
+		const double size[3] = {hi.x - lo.x, hi.y - lo.y, hi.z - lo.z};
+		for(int k=0; k<3; k++)
+			if(size[k] < MinWindowSize)
+			{
+				error = QString("needs a box at least %1 ft on every side, with \"min\" below \"max\"").arg(MinWindowSize);
+				return false;
+			}
+
+		// A box that runs past the edge of a wall still cuts, but leaves a ragged opening. Keep it within each room.
+		foreach(quint16 room, toHull ? QList<quint16>() << first : QList<quint16>() << first << second)
+		{
+			AuPoint roomMin, roomMax;
+			parts.value(room)->ModelExtents(roomMin, roomMax);
+			for(int k=0; k<3; k++)
+				if(k != axis && (Axis(lo, k) < Axis(roomMin, k) + MinEdge || Axis(hi, k) > Axis(roomMax, k) - MinEdge))
+				{
+					error = "needs a box that stays inside the edges of the room's wall, clear of floor, ceiling and corners";
+					return false;
+				}
+		}
+
+		// Cut the two walls with a temporary window jig, exactly as the designer's jig cut does.
+		AuScWindowJig jig;
+		jig.AddFaces(Box(lo, hi));
+		const quint16 jigId = AddPart(jig, obj, parts, error);
+		if(!jigId)
+			return false;
+		AuScSelection selection;
+		selection.insert(first, AuScSelectInfo());
+		selection.insert(second, AuScSelectInfo());
+		selection.insert(jigId, AuScSelectInfo());
+		AuScParts added, changed, deleted;
+		const bool cut = parts.JigCutParts(AuId(), selection, added, changed, deleted);
+		parts.DeletePart(jigId, deleted);
+
+		// Both walls were hit only if the panes came out see-through: one pane for a hull, one each for two rooms.
+		bool good = cut && changed.contains(first) && changed.contains(second) && deleted.size() == 1
+				&& added.size() == (toHull ? 1 : 2);
+		for(AuScParts::const_iterator pi = added.cbegin(); good && pi != added.cend(); ++pi)
+		{
+			AuScFaceList faces;
+			parts.value(pi.key())->Faces(faces);
+			good = !faces.empty();
+			foreach(const AuScFace* face, faces)
+				good = good && face->Opacity() < 1;
+			if(good)
+			{
+				AuPoint paneMin, paneMax;		// Each pane has to fill the opening.
+				faces.Extents(paneMin, paneMax);
+				for(int k=0; k<3; k++)
+					good = good && (k == axis || (Axis(paneMin, k) < Axis(lo, k) + MinEdge && Axis(paneMax, k) > Axis(hi, k) - MinEdge));
+			}
+			parts.value(pi.key())->SetGroupName(obj.value("group").toString().left(64));
+		}
+		if(!good)
+			error = "could not be cut; the box must pass completely through one surface of each wall";
+		return good;
+	}
+
 	struct Face
 	{
 		QVector<int> v;
@@ -560,7 +647,9 @@ namespace
 			return ReadShape(obj, parts, rooms, hulls, error);
 		if(type == "door" || type == "hullDoor")
 			return ReadDoor(obj, parts, rooms, hulls, type == "hullDoor", error);
-		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor or walkPath";
+		if(type == "window")
+			return ReadWindow(obj, parts, rooms, hulls, error);
+		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor, window or walkPath";
 		return false;
 	}
 }
