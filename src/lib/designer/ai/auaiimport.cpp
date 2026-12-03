@@ -10,6 +10,10 @@
 // "roomVoid" has artificial gravity with real +Z up unless it says otherwise: "gravity" is "artificial", "natural" or
 // "zero", and "up" is a direction. Room voids are never textured.
 // "walkPath" is {"type":"walkPath", "from":[x,y,z], "to":[x,y,z]}.
+// "room" is a mesh of interior walls that doors can cut. Give it a "ref" name to use it in a door.
+// "door" is {"type":"door", "walls":["refA","refB"], "min":[x,y,z], "max":[x,y,z], "automatic":true}. The box spans the
+// doorway through both walls, with its bottom at floor level. A door jig a sill's height above that floor is cut through
+// the two rooms with the designer's own jig cut, then a room void and walk path are linked to the door's open state.
 // Coordinates are design coordinates in feet (+x left, +y front, +z up). Faces are flat, convex triangles or quads.
 #include "auaiimport.h"
 //
@@ -34,6 +38,14 @@ namespace
 	const double FlatTolerance = 0.01;		// Feet.
 	const double TextureSize = 8;			// Feet per texture repeat.
 	const float VoidOpacity = 0.25f;		// As on voids made in the designer.
+	const double CharacterInset = 1.64;		// Feet that voids stay inside walls, and walk paths above floors.
+	const double DoorSill = 0.2;			// Feet. A jig flush with the floor cuts a broken door.
+	const double DoorReach = 3;				// Feet the door void and walk path extend beyond each side of the wall.
+	const double MinDoorWidth = 5;			// Feet.
+	const double MinDoorHeight = 6;			// Feet.
+	const double MaxDoorThickness = 4;		// Feet.
+
+	typedef QHash<QString, quint16> RoomRefs;	// "ref" name to part id.
 
 	AuPoint Cross(const AuPoint& a, const AuPoint& b)
 	{
@@ -67,13 +79,13 @@ namespace
 		return true;
 	}
 
-	bool AddPart(AuScPart& part, const QJsonObject& obj, AuScParts& parts, QString& error)
+	quint16 AddPart(AuScPart& part, const QJsonObject& obj, AuScParts& parts, QString& error)
 	{
 		part.SetGroupName(obj.value("group").toString().left(64));
-		if(parts.AddPart(part))
-			return true;
-		error = "was rejected by the designer";
-		return false;
+		const quint16 id = parts.AddPart(part);
+		if(!id)
+			error = "was rejected by the designer";
+		return id;
 	}
 
 	bool SetGravity(AuScRoomVoid& room, const QJsonObject& obj, QString& error)
@@ -125,16 +137,149 @@ namespace
 		return AddPart(path, obj, parts, error);
 	}
 
+	// An axis aligned box, wound clockwise as seen from outside like all designer solids.
+	AuScFaceList Box(const AuPoint& lo, const AuPoint& hi)
+	{
+		const int corners[6][4] = {{0,2,3,1}, {4,5,7,6}, {0,1,5,4}, {2,6,7,3}, {0,4,6,2}, {1,3,7,5}};	// CCW from outside.
+		const AuPoint normals[6] = {AuPoint(0,0,-1), AuPoint(0,0,1), AuPoint(0,-1,0), AuPoint(0,1,0), AuPoint(-1,0,0),
+				AuPoint(1,0,0)};
+		AuScFaceList list;
+		for(int f=0; f<6; f++)
+		{
+			AuScPoint p[4];
+			for(int k=0; k<4; k++)
+			{
+				const int c = corners[f][3-k];
+				p[k] = AuScPoint(c & 1 ? hi.x : lo.x, c & 2 ? hi.y : lo.y, c & 4 ? hi.z : lo.z, 0, 0, normals[f]);
+			}
+			AuScFaceQuad face(p[0], p[1], p[2], p[3]);
+			list.AddFace(face);
+		}
+		return list;
+	}
+
+	bool ReadDoor(const QJsonObject& obj, AuScParts& parts, const RoomRefs& rooms, QString& error)
+	{
+		const QJsonArray walls = obj.value("walls").toArray();
+		const quint16 first = rooms.value(walls.at(0).toString());
+		const quint16 second = rooms.value(walls.at(1).toString());
+		if(walls.size() != 2 || !first || !second || first == second)
+		{
+			error = "needs \"walls\" to name the \"ref\" of two different rooms listed before it";
+			return false;
+		}
+		AuPoint lo, hi;
+		if(!ReadPoint(obj.value("min"), lo) || !ReadPoint(obj.value("max"), hi))
+		{
+			error = "needs \"min\" and \"max\", each three numbers";
+			return false;
+		}
+		const bool throughX = hi.x - lo.x < hi.y - lo.y;	// The thin horizontal side of the jig is the way through.
+		const double thickness = throughX ? hi.x - lo.x : hi.y - lo.y;
+		const double width = throughX ? hi.y - lo.y : hi.x - lo.x;
+		if(thickness < MinEdge || thickness > MaxDoorThickness || width < MinDoorWidth || hi.z - lo.z < MinDoorHeight)
+		{
+			error = QString("needs a box at least %1 ft wide and %2 ft high, and no more than %3 ft thick")
+					.arg(MinDoorWidth).arg(MinDoorHeight).arg(MaxDoorThickness);
+			return false;
+		}
+
+		foreach(quint16 room, QList<quint16>() << first << second)
+		{
+			AuPoint roomMin, roomMax;
+			if(!parts.value(room)->ModelExtents(roomMin, roomMax) || std::fabs(roomMin.z - lo.z) > MinEdge)
+			{
+				error = "needs the bottom of its box level with the floor of both rooms";
+				return false;
+			}
+		}
+
+		// Cut the two rooms with a temporary door jig, exactly as the designer's jig cut does.
+		AuScDoorJig jig;
+		const AuPoint sill(lo.x, lo.y, lo.z + DoorSill);
+		jig.AddFaces(Box(sill, hi));
+		const quint16 jigId = AddPart(jig, obj, parts, error);
+		if(!jigId)
+			return false;
+		AuScSelection selection;
+		selection.insert(first, AuScSelectInfo());
+		selection.insert(second, AuScSelectInfo());
+		selection.insert(jigId, AuScSelectInfo());
+		AuScParts added, changed, deleted;
+		const bool cut = parts.JigCutParts(AuId(), selection, added, changed, deleted);
+		parts.DeletePart(jigId, deleted);
+
+		quint16 doorId = 0;
+		if(cut)
+			for(AuScParts::const_iterator pi = added.cbegin(); pi != added.cend(); ++pi)
+				if((*pi)->IsDoor())
+					doorId = pi.key();
+		if(doorId)
+			parts.value(doorId)->SetState(AuScDoor::Closed);	// The jig cut leaves the new door showing its empty open state.
+		// A good cut leaves a door that lies wholly between the two ends of the jig.
+		AuPoint doorMin, doorMax;
+		AuScFaceList closed;
+		if(doorId)
+			parts.value(doorId)->Faces(closed);
+		if(!closed.empty())
+			closed.Extents(doorMin, doorMax);
+		const double nearSide = throughX ? doorMin.x : doorMin.y;
+		const double farSide = throughX ? doorMax.x : doorMax.y;
+		if(closed.empty() || !changed.contains(first) || !changed.contains(second) || deleted.size() != 1
+				|| farSide - nearSide < MinEdge || nearSide < (throughX ? lo.x : lo.y) + FlatTolerance
+				|| farSide > (throughX ? hi.x : hi.y) - FlatTolerance)
+		{
+			error = "could not be cut; the box must pass completely through one wall of each room, "
+					"start at their floor and stay below their ceilings";
+			return false;
+		}
+		AuScPart* door = parts.value(doorId);
+		door->SetGroupName(obj.value("group").toString().left(64));
+		door->SetDoorProperties(obj.value("automatic").toBool(true) ? Qt::Checked : Qt::Unchecked, Qt::PartiallyChecked,
+				Qt::PartiallyChecked, Qt::PartiallyChecked);
+
+		// The passage, present only while the door is open: a room void and a walk path linked to the open state.
+		const double mid = (nearSide + farSide) / 2;
+		const double reach = (farSide - nearSide) / 2 + DoorReach;
+		AuPoint voidLo(lo.x + CharacterInset, lo.y + CharacterInset, lo.z);
+		AuPoint voidHi(hi.x - CharacterInset, hi.y - CharacterInset, hi.z);
+		AuPoint from((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z + CharacterInset);
+		AuPoint to(from);
+		if(throughX)
+		{
+			voidLo.x = from.x = mid - reach;
+			voidHi.x = to.x = mid + reach;
+		}
+		else
+		{
+			voidLo.y = from.y = mid - reach;
+			voidHi.y = to.y = mid + reach;
+		}
+		AuScFaceList voidFaces = Box(voidLo, voidHi);
+		voidFaces.SetOpacity(VoidOpacity);
+		AuScRoomVoid passage;
+		passage.AddFaces(voidFaces);
+		if(!SetGravity(passage, obj, error))
+			return false;
+		passage.SetAssociatedPart(doorId, AuScDoor::Open);
+		if(!AddPart(passage, obj, parts, error))
+			return false;
+		AuScPathWalk path;
+		path.MakePath(from, to);
+		path.SetAssociatedPart(doorId, AuScDoor::Open);
+		return AddPart(path, obj, parts, error);
+	}
+
 	struct Face
 	{
 		QVector<int> v;
 		int texture;
 	};
 
-	bool ReadShape(const QJsonObject& obj, AuScParts& parts, QString& error)
+	bool ReadShape(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, QString& error)
 	{
 		const QString type = obj.value("type").toString();
-		const bool solid = type != "mesh";			// Hulls and voids must be closed.
+		const bool solid = type != "mesh" && type != "room";			// Hulls and voids must be closed.
 		const int minElements = solid ? 4 : 1;
 		const int maxFaces = type == "roomVoid" ? MaxVoidFaces : MaxFaces;
 
@@ -330,19 +475,36 @@ namespace
 				return false;
 			return AddPart(room, obj, parts, error);
 		}
+		if(type == "room")
+		{
+			const QString ref = obj.value("ref").toString();
+			if(rooms.contains(ref))
+			{
+				error = "reuses the \"ref\" of an earlier room";
+				return false;
+			}
+			AuScRoom roomMesh;
+			roomMesh.AddFaces(list);
+			const quint16 id = AddPart(roomMesh, obj, parts, error);
+			if(id && !ref.isEmpty())
+				rooms.insert(ref, id);
+			return id;
+		}
 		AuScMesh mesh;
 		mesh.AddFaces(list);
 		return AddPart(mesh, obj, parts, error);
 	}
 
-	bool ReadPart(const QJsonObject& obj, AuScParts& parts, QString& error)
+	bool ReadPart(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, QString& error)
 	{
 		const QString type = obj.value("type").toString();
 		if(type == "walkPath")
 			return ReadWalkPath(obj, parts, error);
-		if(type == "hull" || type == "roomVoid" || type == "mesh")
-			return ReadShape(obj, parts, error);
-		error = "has an unknown type; use hull, roomVoid, mesh or walkPath";
+		if(type == "hull" || type == "roomVoid" || type == "mesh" || type == "room")
+			return ReadShape(obj, parts, rooms, error);
+		if(type == "door")
+			return ReadDoor(obj, parts, rooms, error);
+		error = "has an unknown type; use hull, roomVoid, mesh, room, door or walkPath";
 		return false;
 	}
 }
@@ -373,10 +535,11 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 		error = QString("The file needs 1 to %1 parts.").arg(MaxParts);
 		return false;
 	}
+	RoomRefs rooms;
 	for(int i=0; i<array.size(); i++)
 	{
 		QString why;
-		if(!ReadPart(array[i].toObject(), parts, why))
+		if(!ReadPart(array[i].toObject(), parts, rooms, why))
 		{
 			error = QString("Part %1 %2.").arg(i).arg(why);
 			return false;

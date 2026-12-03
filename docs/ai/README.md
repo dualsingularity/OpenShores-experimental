@@ -23,6 +23,15 @@
 * Keep room voids about 1.64 ft (0.5 m) inside walls. The bottom of the void is what characters stand on, so make
   it level with the visible floor.
 * Walk paths are used by NPCs only. Put them 1.64 ft (0.5 m) above the floor.
+* `room`: interior walls that a door can cut. Wound like a `mesh`. Give it a `"ref"` name.
+* `door`: `{"type": "door", "walls": ["Aft", "Fore"], "min": [-3,-0.5,0.5], "max": [3,0.5,7.5], "automatic": true}`.
+  `walls` names two rooms listed earlier. The box covers the doorway through both walls, with its bottom level with
+  both floors. It is at least 5 ft wide, 6 ft high, and 4 ft thick at most. The importer leaves a 0.2 ft sill, cuts the
+  rooms with the designer's jig cut, and links a room void and walk path to the door's open state. Rooms must be new
+  parts in the same file; existing walls are not cut.
+* The door's open state is empty, as the jig cut leaves it, so an open door disappears. Animate it in the designer.
+* NPC walk paths in the two rooms should end 3 ft beyond the middle of the wall (plus half its thickness), where the
+  door's own path ends. See `examples/two-rooms-door.json`.
 * Preview starts the player at the helm. A ship with no helm yet starts at the design origin, as in `main`,
   which may leave the player below the floor.
 * `texture` is a palette slot, 0 to 14.
