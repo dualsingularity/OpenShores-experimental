@@ -42,3 +42,5 @@
 * `texture` is a palette slot, 0 to 14.
 
 See `examples/simple-hull.json`, and `examples/cockpit.json` for a hull with a room inside.
+
+See `build-notes.md` for barriers and other extras a particular ship may need.
