@@ -5,6 +5,7 @@
 //-+---+---+---+---+---+---+---+---+---|---+---+---+---+---+---+-==+---+---+---|---+---+---+---+---+---+---+---+---+---+---+---+---|
 
 #include "auaiexportcommand.h"
+#include "auaiimportcommand.h"
 #include "audesignerframe.h"
 //
 #include "auabout.h"
@@ -3585,6 +3586,8 @@ void AuDesignerFrame::CreateDesignerMenu()
 
 		QAction* exportAi = fileMenu->addAction(QIcon(":data/ScMesh.png"), tr("Export for A&I..."));
 		connect(exportAi, &QAction::triggered, this, [this]() { AuAiExport::RunCommand(m_View); });
+		QAction* importAi = fileMenu->addAction(QIcon(":data/ScMesh.png"), tr("I&mport AI Changes..."));
+		connect(importAi, &QAction::triggered, this, [this]() { AuAiExport::RunImportCommand(m_View); });
 
 		fileMenu->addSeparator();
 
