@@ -10,6 +10,8 @@
 // "roomVoid" has artificial gravity with real +Z up unless it says otherwise: "gravity" is "artificial", "natural" or
 // "zero", and "up" is a direction. Room voids are never textured.
 // "walkPath" is {"type":"walkPath", "from":[x,y,z], "to":[x,y,z]}.
+// "helm" is {"type":"helm", "at":[x,y,z], "look":[x,y,0]}: a seated helm station with its screen, facing "look"
+// (default front). "at" is at walk path height, 1.64 ft above the floor. Preview starts the player at the helm.
 // Coordinates are design coordinates in feet (+x left, +y front, +z up). Faces are flat, convex triangles or quads.
 #include "auaiimport.h"
 //
@@ -105,6 +107,38 @@ namespace
 		}
 		room.SetGravity(gravity, up);
 		return true;
+	}
+
+	bool ReadHelm(const QJsonObject& obj, AuScParts& parts, QString& error)
+	{
+		AuPoint at;
+		if(!ReadPoint(obj.value("at"), at))
+		{
+			error = QString("needs \"at\", three numbers within +/-%1").arg(MaxCoordinate);
+			return false;
+		}
+		AuPoint look(0, 1, 0);
+		if(obj.contains("look") && (!ReadPoint(obj.value("look"), look) || std::fabs(look.z) > MinEdge
+				|| Length(look) < MinEdge))
+		{
+			error = "needs \"look\" to be a level direction, such as [0,1,0]";
+			return false;
+		}
+		const double len = Length(look);
+		look = AuPoint(look.x / len, look.y / len, 0);
+
+		// Screen size and placement measured from the helm of an existing, working ship.
+		const double distance = 2.1, height = 2.25, halfWidth = 0.47, halfHeight = 0.235;
+		const AuPoint up(0, 0, 1);
+		const AuPoint across = Cross(up, AuPoint(-look.x, -look.y, 0));
+		const AuPoint center(at.x + look.x * distance, at.y + look.y * distance, at.z + height);
+		const AuPoint corner1(center.x - across.x * halfWidth, center.y - across.y * halfWidth, center.z - halfHeight);
+		const AuPoint corner2(center.x + across.x * halfWidth, center.y + across.y * halfWidth, center.z + halfHeight);
+		const AuMatrix4x4 screenPlane(center, across, up);
+
+		AuScStationHelm helm;
+		helm.MakeStation(AuScStation::Operator_Sit, at, at, corner1, corner2, screenPlane);
+		return AddPart(helm, obj, parts, error);
 	}
 
 	bool ReadWalkPath(const QJsonObject& obj, AuScParts& parts, QString& error)
@@ -340,9 +374,11 @@ namespace
 		const QString type = obj.value("type").toString();
 		if(type == "walkPath")
 			return ReadWalkPath(obj, parts, error);
+		if(type == "helm")
+			return ReadHelm(obj, parts, error);
 		if(type == "hull" || type == "roomVoid" || type == "mesh")
 			return ReadShape(obj, parts, error);
-		error = "has an unknown type; use hull, roomVoid, mesh or walkPath";
+		error = "has an unknown type; use hull, roomVoid, mesh, walkPath or helm";
 		return false;
 	}
 }

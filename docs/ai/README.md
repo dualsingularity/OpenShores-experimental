@@ -20,7 +20,11 @@
 * Room voids are never textured. They get artificial gravity with real +Z up unless the part sets
   `"gravity"` (`artificial`, `natural` or `zero`) or `"up": [x,y,z]`.
 * `walkPath`: `{"type": "walkPath", "from": [x,y,z], "to": [x,y,z]}`. Put both ends inside a room void.
-* Keep room voids about 1.64 ft (0.5 m) inside walls and 0.35 ft above the floor.
+* Keep room voids about 1.64 ft (0.5 m) inside walls. The bottom of the void is what characters stand on, so make
+  it level with the visible floor.
+* Put walk paths and the helm 1.64 ft (0.5 m) above the floor.
+* `helm`: `{"type": "helm", "at": [x,y,z], "look": [0,1,0]}`. Preview starts the player at the helm; without one
+  the player starts at the ship's origin, which may be under a floor.
 * `texture` is a palette slot, 0 to 14.
 
 See `examples/simple-hull.json`, and `examples/cockpit.json` for a hull with a room inside.
