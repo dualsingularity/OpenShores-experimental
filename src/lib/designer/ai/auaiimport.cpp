@@ -5,8 +5,10 @@
 //            "vertices":[[x,y,z], ...],
 //            "faces":[{"v":[0,1,2,3], "texture":0}, ...]}]}
 //
+// Part types: "hull" and "roomVoid" are closed solids; their faces may be wound either way as long as they all agree.
+// "mesh" is any set of faces, each wound counter-clockwise as seen from its visible side.
+// "walkPath" is {"type":"walkPath", "from":[x,y,z], "to":[x,y,z]}.
 // Coordinates are design coordinates in feet (+x left, +y front, +z up). Faces are flat, convex triangles or quads.
-// Each part must be one closed solid. Faces may be wound either way as long as they all agree.
 #include "auaiimport.h"
 //
 #include "auscface.h"
@@ -21,9 +23,10 @@
 namespace
 {
 	const int MaxFileBytes = 4 * 1024 * 1024;
-	const int MaxParts = 32;
+	const int MaxParts = 128;
 	const int MaxVertices = 4000;
 	const int MaxFaces = 4000;
+	const int MaxVoidFaces = 64;
 	const double MaxCoordinate = 2625;		// Half of the 1600 m design limit, in feet.
 	const double MinEdge = 0.05;			// Feet.
 	const double FlatTolerance = 0.01;		// Feet.
@@ -49,39 +52,74 @@ namespace
 		return std::sqrt(Dot(a, a));
 	}
 
+	bool ReadPoint(const QJsonValue& value, AuPoint& out)
+	{
+		const QJsonArray a = value.toArray();
+		if(a.size() != 3)
+			return false;
+		for(int k=0; k<3; k++)
+			if(!a[k].isDouble() || !std::isfinite(a[k].toDouble()) || std::fabs(a[k].toDouble()) > MaxCoordinate)
+				return false;
+		out = AuPoint(a[0].toDouble(), a[1].toDouble(), a[2].toDouble());
+		return true;
+	}
+
+	bool AddPart(AuScPart& part, const QJsonObject& obj, AuScParts& parts, QString& error)
+	{
+		part.SetGroupName(obj.value("group").toString().left(64));
+		if(parts.AddPart(part))
+			return true;
+		error = "was rejected by the designer";
+		return false;
+	}
+
+	bool ReadWalkPath(const QJsonObject& obj, AuScParts& parts, QString& error)
+	{
+		AuPoint from, to;
+		if(!ReadPoint(obj.value("from"), from) || !ReadPoint(obj.value("to"), to))
+		{
+			error = QString("needs \"from\" and \"to\", each three numbers within +/-%1").arg(MaxCoordinate);
+			return false;
+		}
+		if(Length(Sub(from, to)) < MinEdge)
+		{
+			error = "is a walk path with both ends in the same place";
+			return false;
+		}
+		AuScPathWalk path;
+		path.MakePath(from, to);
+		return AddPart(path, obj, parts, error);
+	}
+
 	struct Face
 	{
 		QVector<int> v;
 		int texture;
 	};
 
-	bool ReadHull(const QJsonObject& obj, AuScParts& parts, QString& error)
+	bool ReadShape(const QJsonObject& obj, AuScParts& parts, QString& error)
 	{
-		if(obj.value("type").toString() != "hull")
-		{
-			error = "only parts of type \"hull\" are supported";
-			return false;
-		}
+		const QString type = obj.value("type").toString();
+		const bool solid = type != "mesh";			// Hulls and voids must be closed.
+		const int minElements = solid ? 4 : 1;
+		const int maxFaces = type == "roomVoid" ? MaxVoidFaces : MaxFaces;
 
 		const QJsonArray vertexArray = obj.value("vertices").toArray();
-		if(vertexArray.size() < 4 || vertexArray.size() > MaxVertices)
+		const int minVertices = solid ? 4 : 3;
+		if(vertexArray.size() < minVertices || vertexArray.size() > MaxVertices)
 		{
-			error = QString("needs 4 to %1 vertices").arg(MaxVertices);
+			error = QString("needs %1 to %2 vertices").arg(minVertices).arg(MaxVertices);
 			return false;
 		}
 		QVector<AuPoint> verts;
 		for(int i=0; i<vertexArray.size(); i++)
 		{
-			const QJsonArray a = vertexArray[i].toArray();
-			bool ok = a.size() == 3;
-			for(int k=0; ok && k<3; k++)
-				ok = a[k].isDouble() && std::isfinite(a[k].toDouble()) && std::fabs(a[k].toDouble()) <= MaxCoordinate;
-			if(!ok)
+			AuPoint p;
+			if(!ReadPoint(vertexArray[i], p))
 			{
 				error = QString("vertex %1 must be three numbers within +/-%2").arg(i).arg(MaxCoordinate);
 				return false;
 			}
-			const AuPoint p(a[0].toDouble(), a[1].toDouble(), a[2].toDouble());
 			for(int j=0; j<verts.size(); j++)
 				if(Length(Sub(p, verts[j])) < MinEdge)
 				{
@@ -92,9 +130,9 @@ namespace
 		}
 
 		const QJsonArray faceArray = obj.value("faces").toArray();
-		if(faceArray.size() < 4 || faceArray.size() > MaxFaces)
+		if(faceArray.size() < minElements || faceArray.size() > maxFaces)
 		{
-			error = QString("needs 4 to %1 faces").arg(MaxFaces);
+			error = QString("needs %1 to %2 faces").arg(minElements).arg(maxFaces);
 			return false;
 		}
 		QVector<Face> faces;
@@ -162,7 +200,7 @@ namespace
 					return false;
 				}
 				const quint64 key = (quint64(face.v[k]) << 32) | quint64(face.v[(k+1)%n]);
-				if(edges.contains(key))
+				if(solid && edges.contains(key))
 				{
 					error = where + "disagrees with a neighbor's winding, or an edge is shared by more than two faces";
 					return false;
@@ -179,45 +217,48 @@ namespace
 			return false;
 		}
 
-		// Closed: every edge has its opposite. Single solid: all faces reachable across edges.
-		QVector<QVector<int> > neighbors(faces.size());
-		for(QHash<quint64, int>::const_iterator e = edges.constBegin(); e != edges.constEnd(); ++e)
+		if(solid)
 		{
-			const quint64 reverse = (e.key() << 32) | (e.key() >> 32);
-			if(!edges.contains(reverse))
+			// Closed: every edge has its opposite. Single solid: all faces reachable across edges.
+			QVector<QVector<int> > neighbors(faces.size());
+			for(QHash<quint64, int>::const_iterator e = edges.constBegin(); e != edges.constEnd(); ++e)
 			{
-				error = QString("is not closed: face %1 has an open edge").arg(e.value());
+				const quint64 reverse = (e.key() << 32) | (e.key() >> 32);
+				if(!edges.contains(reverse))
+				{
+					error = QString("is not closed: face %1 has an open edge").arg(e.value());
+					return false;
+				}
+				neighbors[e.value()].append(edges.value(reverse));
+			}
+			QSet<int> reached;
+			QVector<int> todo;
+			todo.append(0);
+			reached.insert(0);
+			while(!todo.isEmpty())
+			{
+				const int f = todo.takeLast();
+				foreach(int other, neighbors[f])
+					if(!reached.contains(other))
+					{
+						reached.insert(other);
+						todo.append(other);
+					}
+			}
+			if(reached.size() != faces.size())
+			{
+				error = "is more than one separate solid; make each its own part";
 				return false;
 			}
-			neighbors[e.value()].append(edges.value(reverse));
-		}
-		QSet<int> reached;
-		QVector<int> todo;
-		todo.append(0);
-		reached.insert(0);
-		while(!todo.isEmpty())
-		{
-			const int f = todo.takeLast();
-			foreach(int other, neighbors[f])
-				if(!reached.contains(other))
-				{
-					reached.insert(other);
-					todo.append(other);
-				}
-		}
-		if(reached.size() != faces.size())
-		{
-			error = "is more than one separate solid; make each its own part";
-			return false;
-		}
-		if(std::fabs(volume) < 1)
-		{
-			error = "encloses less than one cubic foot";
-			return false;
+			if(std::fabs(volume) < 1)
+			{
+				error = "encloses less than one cubic foot";
+				return false;
+			}
 		}
 
 		// The designer winds faces clockwise as seen from outside.
-		const bool counterClockwise = volume > 0;
+		const bool counterClockwise = !solid || volume > 0;
 		AuScFaceList list;
 		for(int i=0; i<faces.size(); i++)
 		{
@@ -238,15 +279,32 @@ namespace
 			delete face;
 		}
 
-		AuScHull hull;
-		hull.AddFaces(list);
-		hull.SetGroupName(obj.value("group").toString().left(64));
-		if(!parts.AddPart(hull))
+		if(type == "hull")
 		{
-			error = "was rejected by the designer";
-			return false;
+			AuScHull hull;
+			hull.AddFaces(list);
+			return AddPart(hull, obj, parts, error);
 		}
-		return true;
+		if(type == "roomVoid")
+		{
+			AuScRoomVoid room;
+			room.AddFaces(list);
+			return AddPart(room, obj, parts, error);
+		}
+		AuScMesh mesh;
+		mesh.AddFaces(list);
+		return AddPart(mesh, obj, parts, error);
+	}
+
+	bool ReadPart(const QJsonObject& obj, AuScParts& parts, QString& error)
+	{
+		const QString type = obj.value("type").toString();
+		if(type == "walkPath")
+			return ReadWalkPath(obj, parts, error);
+		if(type == "hull" || type == "roomVoid" || type == "mesh")
+			return ReadShape(obj, parts, error);
+		error = "has an unknown type; use hull, roomVoid, mesh or walkPath";
+		return false;
 	}
 }
 
@@ -279,7 +337,7 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 	for(int i=0; i<array.size(); i++)
 	{
 		QString why;
-		if(!ReadHull(array[i].toObject(), parts, why))
+		if(!ReadPart(array[i].toObject(), parts, why))
 		{
 			error = QString("Part %1 %2.").arg(i).arg(why);
 			return false;

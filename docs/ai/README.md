@@ -14,8 +14,11 @@
 ```
 
 * Coordinates are design coordinates in feet: +x left, +y front, +z up.
-* Only `hull` parts. Faces are flat, convex triangles or quads.
-* Each part is one closed solid with consistently wound faces.
+* Faces are flat, convex triangles or quads.
+* `hull` and `roomVoid`: one closed solid with consistently wound faces (a room void has at most 64).
+* `mesh`: visible geometry such as floors and walls. Wind each face counter-clockwise as seen from its visible side.
+* `walkPath`: `{"type": "walkPath", "from": [x,y,z], "to": [x,y,z]}`. Put both ends inside a room void.
+* Keep room voids about 1.64 ft (0.5 m) inside walls and 0.35 ft above the floor.
 * `texture` is a palette slot, 0 to 14.
 
-See `examples/simple-hull.json`.
+See `examples/simple-hull.json`, and `examples/cockpit.json` for a hull with a room inside.
