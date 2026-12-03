@@ -404,6 +404,26 @@ namespace
 		return good;
 	}
 
+	// A jig cut leaves its linings untextured and smears the textures on the pieces it joins, so map every visible face
+	// afresh once all the cutting is done. Faces keep their palette slots.
+	void Retexture(AuScParts& parts)
+	{
+		for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
+		{
+			AuScPart* part = parts.value(pi.key());
+			if(part->IsRoomVoid() || part->IsHullVoid())
+				continue;
+			AuScFaceList faces;
+			part->Faces(faces);
+			if(faces.empty())
+				continue;
+			// Not foreach: copying a face list copies the faces.
+			for(AuScFaceList::iterator fi = faces.begin(); fi != faces.end(); ++fi)
+				(*fi)->TextureUnwrap((*fi)->TextureIndex(), TextureSize, false, 0, AuMatrix4x4());
+			part->SetFaces(faces);
+		}
+	}
+
 	struct Face
 	{
 		QVector<int> v;
@@ -690,5 +710,6 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 			return false;
 		}
 	}
+	Retexture(parts);
 	return true;
 }

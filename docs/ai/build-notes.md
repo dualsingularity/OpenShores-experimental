@@ -47,6 +47,8 @@ shows 74 on its hull door barriers.
 * **Door animation:** an imported door's open state is empty, so the door disappears when open.
 * **Windows:** an imported window is a flat pane filling a box-shaped cut. Domes and other shaped canopies, like the
   Atlantis domes, are not covered.
+* **Cutting by hand:** in `main`, a jig cut leaves linings unmapped and can smear the pieces around the opening.
+  Unwrap those faces again in the designer. The importer does this for its own cuts.
 * **Existing walls:** doors and windows can only be cut into rooms and hulls that are in the same import file.
 * **Taller or wider doors:** the box in the file sets the size. Keep it below the ceiling and within both walls.
 * **NPC walk paths:** needed for NPCs only; path ends must meet to connect.

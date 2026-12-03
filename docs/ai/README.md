@@ -43,7 +43,8 @@
   door's own path ends. See `examples/two-rooms-door.json`.
 * Preview starts the player at the helm. A ship with no helm yet starts at the design origin, as in `main`,
   which may leave the player below the floor.
-* `texture` is a palette slot, 0 to 14.
+* `texture` is a palette slot, 0 to 14. Textures repeat every 8 ft. After doors and windows are cut, the importer maps
+  every visible face again, so cut pieces and linings are not smeared; linings use slot 0.
 
 See `examples/simple-hull.json`, and `examples/cockpit.json` for a hull with a room inside.
 
