@@ -24,9 +24,9 @@
   it level with the visible floor.
 * Walk paths are used by NPCs only. Put them 1.64 ft (0.5 m) above the floor.
 * `room`: interior walls that a door can cut. Wound like a `mesh`. Give it a `"ref"` name.
-* `door`: `{"type": "door", "walls": ["Aft", "Fore"], "min": [-3,-0.5,0.5], "max": [3,0.5,7.5], "automatic": true}`.
+* `door`: `{"type": "door", "walls": ["Aft", "Fore"], "min": [-3,-0.5,0.5], "max": [3,0.5,8.5], "automatic": true}`.
   `walls` names two rooms listed earlier. The box covers the doorway through both walls, with its bottom level with
-  both floors. It is at least 5 ft wide, 6 ft high, and 4 ft thick at most. The importer leaves a 0.2 ft sill, cuts the
+  both floors. It is at least 5 ft wide, 6 ft high, and 4 ft thick at most. A box 8 ft high gives comfortable headroom. The importer leaves a 0.2 ft sill, cuts the
   rooms with the designer's jig cut, and links a room void and walk path to the door's open state. Rooms must be new
   parts in the same file; existing walls are not cut.
 * The door's open state is empty, as the jig cut leaves it, so an open door disappears. Animate it in the designer.
