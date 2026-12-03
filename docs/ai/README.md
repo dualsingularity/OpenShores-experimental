@@ -23,7 +23,8 @@
 * Keep room voids about 1.64 ft (0.5 m) inside walls. The bottom of the void is what characters stand on, so make
   it level with the visible floor.
 * Walk paths are used by NPCs only. Put them 1.64 ft (0.5 m) above the floor.
-* Preview starts the player at the helm. In a ship with no helm yet, it starts in the largest room void.
+* Preview starts the player at the helm. A ship with no helm yet starts at the design origin, as in `main`,
+  which may leave the player below the floor.
 * `texture` is a palette slot, 0 to 14.
 
 See `examples/simple-hull.json`, and `examples/cockpit.json` for a hull with a room inside.

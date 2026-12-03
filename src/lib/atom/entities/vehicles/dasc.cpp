@@ -6,7 +6,6 @@
 
 #include "dasc.h"
 //
-#include "auaistart.h"
 #include "auatomrenderinfo.h"
 #include "aubox.h"
 #include "aucommpacket.h"
@@ -4991,7 +4990,7 @@ AuPoint DaSc::HelmLocation() const
 	AuPoint helmLoc;
 	const AuScDesign* scd = LockDesign();
 	if(scd)
-		helmLoc = AuAiStart::StartLocation(scd->Parts());	// Falls back to a room when there is no helm.
+		helmLoc = scd->HelmLocation();
 	UnlockDesign();
 	return helmLoc;
 }
