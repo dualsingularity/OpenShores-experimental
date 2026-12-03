@@ -22,9 +22,8 @@
 * `walkPath`: `{"type": "walkPath", "from": [x,y,z], "to": [x,y,z]}`. Put both ends inside a room void.
 * Keep room voids about 1.64 ft (0.5 m) inside walls. The bottom of the void is what characters stand on, so make
   it level with the visible floor.
-* Put walk paths and the helm 1.64 ft (0.5 m) above the floor.
-* `helm`: `{"type": "helm", "at": [x,y,z], "look": [0,1,0]}`. Preview starts the player at the helm; without one
-  the player starts at the ship's origin, which may be under a floor.
+* Walk paths are used by NPCs only. Put them 1.64 ft (0.5 m) above the floor.
+* Preview starts the player at the helm. In a ship with no helm yet, it starts in the largest room void.
 * `texture` is a palette slot, 0 to 14.
 
 See `examples/simple-hull.json`, and `examples/cockpit.json` for a hull with a room inside.
