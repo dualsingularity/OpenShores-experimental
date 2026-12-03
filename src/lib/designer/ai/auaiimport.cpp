@@ -7,6 +7,8 @@
 //
 // Part types: "hull" and "roomVoid" are closed solids; their faces may be wound either way as long as they all agree.
 // "mesh" is any set of faces, each wound counter-clockwise as seen from its visible side.
+// "roomVoid" has artificial gravity with real +Z up unless it says otherwise: "gravity" is "artificial", "natural" or
+// "zero", and "up" is a direction. Room voids are never textured.
 // "walkPath" is {"type":"walkPath", "from":[x,y,z], "to":[x,y,z]}.
 // Coordinates are design coordinates in feet (+x left, +y front, +z up). Faces are flat, convex triangles or quads.
 #include "auaiimport.h"
@@ -31,6 +33,7 @@ namespace
 	const double MinEdge = 0.05;			// Feet.
 	const double FlatTolerance = 0.01;		// Feet.
 	const double TextureSize = 8;			// Feet per texture repeat.
+	const float VoidOpacity = 0.25f;		// As on voids made in the designer.
 
 	AuPoint Cross(const AuPoint& a, const AuPoint& b)
 	{
@@ -71,6 +74,37 @@ namespace
 			return true;
 		error = "was rejected by the designer";
 		return false;
+	}
+
+	bool SetGravity(AuScRoomVoid& room, const QJsonObject& obj, QString& error)
+	{
+		GRAVITY gravity = G_Artificial;
+		if(obj.contains("gravity"))
+		{
+			const QString name = obj.value("gravity").toString();
+			if(name == "natural")
+				gravity = G_Natural;
+			else if(name == "zero")
+				gravity = G_Zero;
+			else if(name != "artificial")
+			{
+				error = "has unknown gravity; use artificial, natural or zero";
+				return false;
+			}
+		}
+		AuPoint up(0, 0, 1);
+		if(obj.contains("up"))
+		{
+			if(!ReadPoint(obj.value("up"), up) || Length(up) < MinEdge)
+			{
+				error = "needs \"up\" to be a direction given as three numbers";
+				return false;
+			}
+			const double len = Length(up);
+			up = AuPoint(up.x / len, up.y / len, up.z / len);
+		}
+		room.SetGravity(gravity, up);
+		return true;
 	}
 
 	bool ReadWalkPath(const QJsonObject& obj, AuScParts& parts, QString& error)
@@ -274,7 +308,10 @@ namespace
 			AuScFace* face = p.size() == 3
 					? static_cast<AuScFace*>(new AuScFaceTri(p[0], p[1], p[2]))
 					: static_cast<AuScFace*>(new AuScFaceQuad(p[0], p[1], p[2], p[3]));
-			face->TextureUnwrap(quint8(faces[i].texture), TextureSize, false, 0, AuMatrix4x4());
+			if(type == "roomVoid")
+				face->SetOpacity(VoidOpacity);	// Players never see voids, so they get no texture.
+			else
+				face->TextureUnwrap(quint8(faces[i].texture), TextureSize, false, 0, AuMatrix4x4());
 			list.AddFace(*face);
 			delete face;
 		}
@@ -289,6 +326,8 @@ namespace
 		{
 			AuScRoomVoid room;
 			room.AddFaces(list);
+			if(!SetGravity(room, obj, error))
+				return false;
 			return AddPart(room, obj, parts, error);
 		}
 		AuScMesh mesh;

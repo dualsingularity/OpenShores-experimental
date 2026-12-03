@@ -114,6 +114,16 @@ QByteArray AuAiExport::ToJson(const AuScDesign& design, const AuId& viewerId)
 			p["min"] = Vec(min.x, min.y, min.z);
 			p["max"] = Vec(max.x, max.y, max.z);
 		}
+		if(part->Type() == AuScPart::Part_RoomVoid)
+		{
+			const GRAVITY g = part->GravityType();
+			p["gravity"] = g == G_Artificial ? "artificial" : g == G_Zero ? "zero" : "natural";
+			if(g == G_Artificial)
+			{
+				const AuPoint up = static_cast<const AuScRoomVoid*>(part)->GravityUp(AuMatrix4x4());
+				p["up"] = Vec(up.x, up.y, up.z);
+			}
+		}
 		AuScFaceList faces;
 		part->Faces(faces);
 		if(!faces.isEmpty())
