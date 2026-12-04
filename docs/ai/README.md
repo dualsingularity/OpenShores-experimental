@@ -140,3 +140,12 @@ needs its console, or the design fails finalization.
   agree with their neighbours. Without it each face lines its texture up with straight up.
   Faces between two such edges get a whole number of rows: half repeats on hulls, whole ones on room walls.
 * A `door` or `hullDoor` may name a `"texture"` slot: one copy of that texture covers each side of the door.
+
+## Walk paths
+
+* Crew follow paths that meet end to end at exactly the same point; they do not join where paths merely come close.
+* Every door adds its own path through the doorway. Run each room's paths from those ends: an end within 2 ft of one is
+  moved onto it.
+* A file with any `walkPath` is rejected unless all paths, door paths included, form one network.
+* A straight line within one room void needs no path, so berths and stations only need a path end in sight in the same
+  room. Crew beyond the number of stations wait in their quarters.

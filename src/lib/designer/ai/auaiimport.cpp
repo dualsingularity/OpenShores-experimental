@@ -1991,6 +1991,78 @@ namespace
 		return true;
 	}
 
+	const double PathSnap = 2;		// Feet within which a walk path end is taken to mean a doorway's path end.
+
+	// The game routes crew along walk paths that meet end to end exactly. Each door brings its own path through the
+	// doorway, so ends written close to those are moved onto them, and then every path must belong to one network.
+	bool JoinWalkPaths(AuScParts& parts, QString& error)
+	{
+		QList<quint16> manual, all;
+		QVector<AuPoint> doorEnds;
+		for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
+		{
+			if(!(*pi)->IsPath())
+				continue;
+			all.append(pi.key());
+			const AuScPathSeg seg = (*pi)->PathSegment(0);
+			AuScParts::const_iterator door = parts.constFind((*pi)->AssociatedPartId());
+			if(door != parts.cend() && (*door)->IsDoor())
+				doorEnds << seg.Loc1() << seg.Loc2();
+			else
+				manual.append(pi.key());
+		}
+		if(manual.isEmpty())
+			return true;				// A file without walk paths of its own is for players only.
+		foreach(quint16 id, manual)
+		{
+			const AuScPathSeg seg = parts.value(id)->PathSegment(0);
+			AuPoint ends[2] = { seg.Loc1(), seg.Loc2() };
+			for(int e=0; e<2; e++)
+			{
+				double nearest = PathSnap;
+				AuPoint to = ends[e];
+				foreach(const AuPoint& d, doorEnds)
+				{
+					const double dist = Length(Sub(d, ends[e]));
+					if(dist < nearest)
+					{
+						nearest = dist;
+						to = d;
+					}
+				}
+				ends[e] = to;
+			}
+			if(Length(Sub(ends[0], ends[1])) >= MinEdge)
+				static_cast<AuScPathWalk*>(parts.value(id))->MakePath(ends[0], ends[1]);
+		}
+
+		QSet<quint16> reached;
+		QList<quint16> todo;
+		todo.append(manual.first());
+		reached.insert(manual.first());
+		while(!todo.isEmpty())
+		{
+			const AuScPathSeg seg = parts.value(todo.takeLast())->PathSegment(0);
+			foreach(quint16 id, all)
+				if(!reached.contains(id) && parts.value(id)->PathSegment(0).IsAt(seg))
+				{
+					reached.insert(id);
+					todo.append(id);
+				}
+		}
+		foreach(quint16 id, all)
+			if(!reached.contains(id))
+			{
+				const AuScPathSeg seg = parts.value(id)->PathSegment(0);
+				error = QString("The walk paths are not one network, so crew cannot get everywhere: the path from "
+						"(%1, %2, %3) to (%4, %5, %6) is not joined to the rest. Paths join only where ends meet exactly.")
+						.arg(seg.Loc1().x).arg(seg.Loc1().y).arg(seg.Loc1().z)
+						.arg(seg.Loc2().x).arg(seg.Loc2().y).arg(seg.Loc2().z);
+				return false;
+			}
+		return true;
+	}
+
 	bool ReadPart(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, RoomRefs& hulls, QString& error)
 	{
 		const QString type = obj.value("type").toString();
@@ -2115,6 +2187,8 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 			return false;
 		}
 	}
+	if(!JoinWalkPaths(parts, error))
+		return false;
 	Retexture(parts, glassTexture);
 	TextureDoors(parts);
 	if(palette)
