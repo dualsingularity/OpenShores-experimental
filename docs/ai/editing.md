@@ -67,6 +67,8 @@ given earlier with `"ref"`:
 * Mind the order in `walls`: they are the two walls the box actually passes through, as in an ordinary import. A door
   between the wrong pair of rooms is refused as "could not be cut".
 * A new opening may not overlap an existing door, hull door, window, wall panel, screen or decal.
+* Give new doors and windows a `"group"` (the export shows each room's). It is not taken from the existing room, and
+  without it the designer warns that the new void or window has no group.
 * An existing wall that gets an opening keeps its id and the textures and paint of untouched faces. The faces the cut
   creates are mapped to the grid. The summary lists each wall cut, and the same single Undo restores it.
 * As with any new door, add walk paths in the rooms ending where the door's own path ends, leading from the
