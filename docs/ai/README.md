@@ -172,3 +172,45 @@ needs its console, or the design fails finalization.
   hullFtl.
 
 See `examples/stage1-stations-ship.json`, a plain box ship for testing these.
+
+## Moving between decks, barriers and hull voids
+
+These are `parts` entries. Rooms they refer to by `ref`, and doors referred to by `ref`, must be listed first.
+Walk paths still have to reach each entrance: the whole network must connect.
+
+### turboLift
+
+`{"type": "turboLift", "car": {...}, "void": {...}, "door": {"min", "max"}, "stops": [...]}`
+
+* `car` is a room shape and `void` its room void (a box as `vertices` and `faces`), drawn at one position.
+* `door` is the doorway box at that position, passing through the car wall and the landing wall.
+* `stops` (2 to 16): `{"name": "Deck 1", "offset": [0,0,0], "landing": "Engineering", "ref": "optional"}`. `offset`
+  moves the car from where it was drawn. The landing floor must be level with the bottom of the door box there.
+* Landing doors, door passages and their walk paths are made automatically. Each passage path ends inside the car,
+  so run a walk path in each landing room to the outer end: 3 ft beyond the middle of the doorway, 1.64 ft up.
+
+### stairs
+
+`{"type": "stairs", "from": [x,y,z], "to": [x,y,z], "width": 5.4, "stepHeight": 0.75}`
+
+Draw the stairwell as a room whose void floor slopes from `from` to `to`; people walk on that smooth slope. The
+`stairs` entry adds the visible steps and the walk path up the flight. A stairwell may have a door at each landing.
+See `examples/stage2-stairs-only-ship.json`.
+
+### hatch and ladder
+
+* `{"type": "hatch", "ref": "h", "walls": [below, above], "min", "max"}`: a door lying flat through the ceiling of
+  one room and the floor of the next.
+* `{"type": "ladder", "bottom", "top", "facing": [0,-1,0], "hatch": "h"}`: `bottom` and `top` are 1.64 ft above
+  each floor. Walk paths must end on both points. Rungs and rails are ordinary `mesh` parts.
+
+### barrier
+
+`{"type": "barrier", "min", "max"}` (or `vertices` and `faces`), with optional `opacity` (0.25), `color`, and
+`door` (a door `ref`) with `when` `open` or `closed`. A see-through surface that stops people.
+
+### hullVoid
+
+`{"type": "hullVoid", "min", "max"}` (or `vertices` and `faces`), with optional `door` and `when`. Cancels collision
+with solid geometry inside it: use it for openings, and over decorative detail on the outside of the hull that
+people should not snag on. Where a smooth surface is still wanted there, add a barrier.
