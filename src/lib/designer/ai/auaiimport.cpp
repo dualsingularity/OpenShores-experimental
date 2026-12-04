@@ -2870,7 +2870,8 @@ namespace
 		return AddPart(path, obj, parts, error);
 	}
 
-	bool JoinWalkPaths(AuScParts& parts, QString& error)
+	// "existing", if given, holds the paths already in the design, which new paths must then lead from.
+	bool JoinWalkPaths(AuScParts& parts, const AuScParts* existing, QString& error)
 	{
 		QList<quint16> manual, all;
 		QVector<AuPoint> doorEnds;
@@ -2890,6 +2891,15 @@ namespace
 		}
 		if(manual.isEmpty())
 			return true;				// A file without walk paths of its own is for players only.
+		QList<AuScPathSeg> present;
+		if(existing)
+			for(AuScParts::const_iterator pi = existing->cbegin(); pi != existing->cend(); ++pi)
+				if((*pi)->IsPath())
+				{
+					const AuScPathSeg seg = (*pi)->PathSegment(0);
+					present.append(seg);
+					doorEnds << seg.Loc1() << seg.Loc2();
+				}
 		foreach(quint16 id, manual)
 		{
 			const AuScPathSeg seg = parts.value(id)->PathSegment(0);
@@ -2931,8 +2941,19 @@ namespace
 
 		QSet<quint16> reached;
 		QList<quint16> todo;
-		todo.append(manual.first());
-		reached.insert(manual.first());
+		if(present.isEmpty())
+		{
+			todo.append(manual.first());
+			reached.insert(manual.first());
+		}
+		else
+			foreach(quint16 id, all)
+				foreach(const AuScPathSeg& old, present)
+					if(!reached.contains(id) && parts.value(id)->PathSegment(0).IsAt(old))
+					{
+						todo.append(id);
+						reached.insert(id);
+					}
 		while(!todo.isEmpty())
 		{
 			const quint16 current = todo.takeLast();
@@ -3401,7 +3422,7 @@ namespace
 }
 
 bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& error, QHash<QString, quint32>* systems,
-		QHash<int, AuDesignTex>* palette)
+		QHash<int, AuDesignTex>* palette, const AuScParts* existing)
 {
 	if(json.size() > MaxFileBytes)
 	{
@@ -3449,7 +3470,13 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 		error = "System volumes cannot be applied here.";
 		return false;
 	}
-	if((array.isEmpty() && volumes.isEmpty()) || array.size() > MaxParts)
+	const bool changing = !root.value("changes").toArray().isEmpty();
+	if(changing && !existing)
+	{
+		error = "Changes to existing parts cannot be applied here.";
+		return false;
+	}
+	if((array.isEmpty() && volumes.isEmpty() && !changing) || array.size() > MaxParts)
 	{
 		error = QString("The file needs 1 to %1 parts.").arg(MaxParts);
 		return false;
@@ -3497,7 +3524,7 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 			return false;
 		}
 	}
-	if(!JoinWalkPaths(parts, error))
+	if(!JoinWalkPaths(parts, changing ? existing : 0, error))
 		return false;
 	if(!bayVolumes.isEmpty() && !systems)
 	{

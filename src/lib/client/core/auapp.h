@@ -283,6 +283,9 @@ public:
 	// Adds 'parts' to the design.
 	void DesignerAddParts(const AuScParts& parts);
 
+	// Applies the changes of an AI import file as one undoable step. Single user (offline designer) only.
+	void DesignerAiChanges(const AuScParts& changed, const QList<quint16>& deleted, const AuScParts& added);
+
 	void DesignerAssociateParts(const AuScSelection& partIds);
 
 	void DesignerCheckDoors(const AuScSelection& partIds);

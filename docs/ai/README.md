@@ -3,7 +3,8 @@
 * **File → Export for AI** writes the open design as JSON. Refresh obstructions first for a current hull volume.
   `performance` holds the designer's own figures and its errors and warnings (see Sizing system volumes).
   The format is described in `export-format.md`.
-* **File → Import AI Changes** (offline designer only) adds new parts. One Undo removes the whole import.
+* **File → Import AI Changes** (offline designer only) adds new parts, and repaints, moves or deletes existing ones.
+  One Undo reverses all the part changes of an import. Read `editing.md` before writing changes.
 
 ## Import format, version 1
 
@@ -208,5 +209,5 @@ See `examples/stage4-fittings-ship.json`.
 
 ## Not imported yet
 
-The importer only adds parts; it cannot yet replace, delete or repaint existing ones. Building parts, environment
+The importer cannot yet replace a part's shape or link new parts to existing ones (see `editing.md`). Building parts, environment
 voids, editing aids, the designer station and the spacecraft parking spot are left out.

@@ -5400,6 +5400,12 @@ void AuApp::DesignerDeletePartObjects(const AuScSelection& partIds)
 	}
 }
 
+void AuApp::DesignerAiChanges(const AuScParts& changed, const QList<quint16>& deleted, const AuScParts& added)
+{
+	if(IsSingleUserMode())
+		m_I->DesignerAiChanges(changed, deleted, added);
+}
+
 void AuApp::DesignerAddParts(const AuScParts& parts)
 {
 	if(parts.isEmpty() || parts.count() > 0xffff)

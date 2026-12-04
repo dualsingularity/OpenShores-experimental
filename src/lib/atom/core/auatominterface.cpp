@@ -547,6 +547,18 @@ void AuAtomInterface::DesignerDeletePartObjects(const AuScSelection& partIds)
 	UnlockAvatar();
 }
 
+void AuAtomInterface::DesignerAiChanges(const AuScParts& changed, const QList<quint16>& deleted, const AuScParts& added)
+{
+	DaPerson* person = LockAvatar();
+	if(person)
+	{
+		DaDesigner* pde = person->FindParentDesignerInEnv();
+		if(pde)
+			pde->ApplyAiChanges(person->Id(), changed, deleted, added);
+	}
+	UnlockAvatar();
+}
+
 void AuAtomInterface::DesignerAddParts(const AuScParts& parts)
 {
 	DaPerson* person = LockAvatar();

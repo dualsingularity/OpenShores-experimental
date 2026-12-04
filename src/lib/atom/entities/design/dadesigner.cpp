@@ -2065,6 +2065,58 @@ void DaDesigner::AddParts(const AuId& archId, const AuScParts& parts)
 	m_EnvLock.unlock();
 }
 
+void DaDesigner::ApplyAiChanges(const AuId& archId, const AuScParts& changed, const QList<quint16>& deleted,
+		const AuScParts& added)
+{
+	if(!m_Design)
+		return;
+
+	// Items are undone in reverse of the order they are made here.
+	AuDesignUndoRedoItem uchg(AuDesignUndoRedoItem::Change);
+	AuDesignUndoRedoItem udel(AuDesignUndoRedoItem::Delete);
+	AuDesignUndoRedoItem uadd(AuDesignUndoRedoItem::Add);
+	AuDesignUndoRedoItem uunique(AuDesignUndoRedoItem::Change);
+
+	QHash<quint16, quint16> nuPartIds;
+	m_EnvLock.lockForWrite();
+	for(AuScParts::const_iterator pi = changed.cbegin(); pi != changed.cend(); pi++)
+		if(m_Design->Parts().contains(pi.key()))
+			uchg.Parts().insert(pi.key(), (*pi)->Clone());
+	m_Design->UndoRedoSwap(uchg.Parts());			// The item now holds the old versions.
+	foreach(quint16 partId, deleted)
+		m_Design->PartDelete(partId, udel.Parts());
+	for(AuScParts::const_iterator pi = added.cbegin(); pi != added.cend(); pi++)
+	{
+		quint16 existingPartId = (*pi)->IsOnePerDesign() ? m_Design->FindPart((*pi)->Type()) : 0;
+		if(existingPartId)
+			m_Design->PartUpdate(existingPartId, **pi, uunique.Parts());
+		else
+			nuPartIds.insert(pi.key(), m_Design->PartAdd(**pi, uadd.Parts()));
+	}
+	m_Design->FixPartAssociations(nuPartIds);
+
+	if(!uchg.Parts().empty() || !udel.Parts().empty() || !uadd.Parts().empty() || !uunique.Parts().empty())
+	{
+		AuDesignUndoRedoTransaction& undo = StartUndo(archId, tr("AI Changes"));
+		if(!uchg.Parts().empty())
+			undo.append(uchg);
+		if(!udel.Parts().empty())
+			undo.append(udel);
+		if(!uadd.Parts().empty())
+			undo.append(uadd);
+		if(!uunique.Parts().empty())
+			undo.append(uunique);
+		SetPartChangeTimesNoLock(uchg.Parts());
+		SetPartChangeTimesNoLock(uadd.Parts());
+		SetPartChangeTimesNoLock(uunique.Parts());
+	}
+	const bool modified = !uchg.Parts().empty() || !udel.Parts().empty() || !uadd.Parts().empty() || !uunique.Parts().empty();
+	m_EnvLock.unlock();
+
+	if(modified)
+		SetDesignModified();		// Outside the lock, as in Undo.
+}
+
 void DaDesigner::SetPartChangeTimes(const AuScParts& parts)
 {
 	m_EnvLock.lockForWrite();

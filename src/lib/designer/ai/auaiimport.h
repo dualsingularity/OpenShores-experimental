@@ -17,8 +17,10 @@ namespace AuAiImport
 	// Returns false and describes the first problem in 'error' if anything is wrong; no part should be used then.
 	// If 'systems' is given it receives the file's "systems" volumes, and the file may then have no parts.
 	bool FromJson(const QByteArray& json, AuScParts& parts, QString& error, QHash<QString, quint32>* systems = 0,
-			QHash<int, AuDesignTex>* palette = 0);
+			QHash<int, AuDesignTex>* palette = 0, const AuScParts* existing = 0);
 	// "palette" receives the texture palette entries the file sets, by face "texture" number.
+	// A file with "changes" needs "existing", the design's parts as they will be after those changes; it may then
+	// add no parts, and its new walk paths must join the paths already there.
 
 	// Sets the system volumes read by FromJson on 'design', which should already contain the imported parts.
 	// Volumes not named are kept, and unallocated hull volume goes to skeleton, as in the design properties dialog.

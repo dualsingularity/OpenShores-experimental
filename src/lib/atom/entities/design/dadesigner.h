@@ -335,6 +335,9 @@ public:
 
 	void AddParts(const AuId& archId, const AuScParts& parts);
 
+	// Swaps in new versions of the parts in "changed" (by id), deletes "deleted" and adds "added", as one undo step.
+	void ApplyAiChanges(const AuId& archId, const AuScParts& changed, const QList<quint16>& deleted, const AuScParts& added);
+
 	void AddPartState(const AuId& archId, quint16 partId, quint8 state);
 
 	void AddPartStop(const AuId& archId, quint16 partId, const QString& station);
