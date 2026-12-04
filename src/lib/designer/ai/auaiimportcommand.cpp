@@ -45,33 +45,10 @@ void AuAiExport::RunImportCommand(AuDesignerView* view)
 		return;
 	}
 
-	bool haveDesign = false;
-	DaPerson* person;
-	view->LockSceneAtom(&person);
-	if(person)
-	{
-		DaDesigner* designer = person->FindParentDesignerInEnv();
-		if(designer)
-		{
-			haveDesign = dynamic_cast<const AuScDesign*>(designer->LockDesignForRead()) != 0;
-			designer->UnlockDesign();
-		}
-	}
-	view->UnlockSceneAtom();
-	if(!haveDesign)
-	{
-		QMessageBox::warning(view, title, QObject::tr("Open a spacecraft design first."));
-		return;
-	}
-
-	// One call, so that one Undo removes all the imported parts.
-	auApp->DesignerAddParts(parts);
-
-	if(systems.isEmpty())
-		return;
-
-	// System volumes are design properties, set the way the properties dialog sets them. Undo does not cover them.
+	// A private copy of the open design. The view's copy only catches up with changes later, so system volumes are
+	// worked out on this one, with the new parts added to it here, before anything is sent to the designer.
 	AuScDesign* copy = 0;
+	DaPerson* person;
 	view->LockSceneAtom(&person);
 	if(person)
 	{
@@ -86,10 +63,31 @@ void AuAiExport::RunImportCommand(AuDesignerView* view)
 	}
 	view->UnlockSceneAtom();
 	if(!copy)
+	{
+		QMessageBox::warning(view, title, QObject::tr("Open a spacecraft design first."));
 		return;
-	if(AuAiImport::ApplySystems(systems, *copy, error))
+	}
+
+	if(!systems.isEmpty())
+	{
+		AuScParts added;
+		QHash<quint16, quint16> newIds;
+		for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
+			newIds.insert(pi.key(), copy->PartAdd(**pi, added));
+		copy->FixPartAssociations(newIds);
+		if(!AuAiImport::ApplySystems(systems, *copy, error))
+		{
+			QMessageBox::warning(view, title, error + QObject::tr(" Nothing was imported."));
+			delete copy;
+			return;
+		}
+	}
+
+	// One call, so that one Undo removes all the imported parts.
+	auApp->DesignerAddParts(parts);
+
+	// System volumes are design properties, set the way the properties dialog sets them. Undo does not cover them.
+	if(!systems.isEmpty())
 		auApp->DesignerSetProperties(*copy);
-	else
-		QMessageBox::warning(view, title, error + QObject::tr(" The parts were imported, but no system volumes were set."));
 	delete copy;
 }
