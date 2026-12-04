@@ -12,5 +12,5 @@
  {"type": "hullDoor", "group": "Aft", "walls": ["Aft", "Hull"], "min": [7.5, -11, 0.5], "max": [10.5, -5, 8.5]},
  {"type": "window", "group": "Fore", "walls": ["Fore", "Hull"], "through": "x", "min": [-10.5, 4, 3.5], "max": [-7.5, 10, 7]},
  {"type": "window", "group": "Fore", "walls": ["Aft", "Fore"], "through": "y", "min": [4, -0.5, 3.5], "max": [7, 0.5, 7]},
- {"type": "helm", "group": "Fore", "at": [0, 7, 2.14], "look": [0, 1, 0]}
+ {"type": "console", "station": "helm", "group": "Fore", "at": [0, 7, 0.5], "look": [0, 1, 0]}
 ]}

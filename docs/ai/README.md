@@ -41,11 +41,12 @@
   get one pane at the hull; two rooms get a pane each. See `examples/windows.json`.
 * NPC walk paths in the two rooms should end 3 ft beyond the middle of the wall (plus half its thickness), where the
   door's own path ends. See `examples/two-rooms-door.json`.
-* `helm`: `{"type": "helm", "at": [0,7,2.14], "look": [0,1,0]}`: a seated helm station and screen facing `look` (keep it forward, `[0,1,0]`: bridges always face the front)
-  (level; default front). `at` is where the operator is, 1.64 ft above the floor, inside a room void listed earlier.
-  Leave about 3 ft in front of it for the screen. See `examples/helm.json`.
-* Preview starts the player at the helm. A ship with no helm starts at the design origin, as in `main`, which may
-  leave the player below the floor.
+* `console`: `{"type": "console", "station": "helm", "at": [0,7,0.5], "look": [0,1,0]}`: a swivel console with its
+  chair. `station` is `helm`, `navigator` or `command`. `at` is the swivel point on the floor (the room void's bottom).
+  `look` is level, default front; a helm must face front. The footprint, about 3.3 ft wide, 2 ft behind `at` and 3.6 ft
+  ahead of it, must fit inside a room void listed earlier. See `examples/helm.json`.
+* Desk stations (a screen built into a desk) are not imported yet: they need a desk mesh with the screen aligned to it.
+* A ship with no helm starts preview at the design origin, as in `main`, which may leave the player below the floor.
 * `texture` is a palette slot, 0 to 14. Textures repeat every 8 ft, upright on walls and aligned front to back on floors and ceilings. After doors and windows are cut, the importer maps
   every visible face again, so cut pieces and linings are not smeared; linings use slot 0. Window panes get a plain
   tint with no pattern, as on the bundled ships.

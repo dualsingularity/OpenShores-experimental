@@ -18,8 +18,8 @@
 // out through the hull. It also gets a hull void linked to its open state, which makes it a hull door.
 // "window" is {"type":"window", "walls":["room","hullOrRoom"], "through":"x", "min":[x,y,z], "max":[x,y,z]}. The box is a window
 // jig cut through both walls with the designer's own jig cut. "through" is the axis the box passes along.
-// "helm" is {"type":"helm", "at":[x,y,z], "look":[x,y,0]}: a seated helm station with its screen, facing "look"
-// (default front). "at" is at walk path height, 1.64 ft above the floor. Preview starts the player at the helm.
+// "console" is {"type":"console", "station":"helm"|"navigator"|"command", "at":[x,y,z], "look":[x,y,0]}: a swivel
+// console with its chair, standing on the floor at "at", facing "look" (default front; a helm must face front).
 // Coordinates are design coordinates in feet (+x left, +y front, +z up). Faces are flat, convex triangles or quads.
 #include "auaiimport.h"
 //
@@ -130,7 +130,47 @@ namespace
 		return true;
 	}
 
-	bool ReadHelm(const QJsonObject& obj, AuScParts& parts, QString& error)
+	// A swivel console with its own chair, placed on the floor like the designer's console commands do.
+	bool AddConsole(AuScConsole& console, const QJsonObject& obj, const AuPoint& at, const AuPoint& look,
+			AuScParts& parts, QString& error)
+	{
+		// At zero rotation a console faces the bow (+y).
+		console.MakeIcon(at, float(std::atan2(-look.x, look.y)), AuMatrix4x4());
+		AuPoint lo, hi;
+		if(!console.ModelExtents(lo, hi))
+		{
+			error = "could not be made";
+			return false;
+		}
+
+		// If the file has rooms, the whole console has to stand on the floor of one.
+		bool anyVoid = false, onFloor = false;
+		for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
+		{
+			AuPoint min, max;
+			if((*pi)->IsConsole() && (*pi)->ModelExtents(min, max) && std::fabs(min.z - lo.z) < MinEdge * 2
+					&& lo.x < max.x - MinEdge && hi.x > min.x + MinEdge
+					&& lo.y < max.y - MinEdge && hi.y > min.y + MinEdge)
+			{
+				error = "overlaps another console";
+				return false;
+			}
+			if(!(*pi)->IsRoomVoid() || (*pi)->AssociatedPartId() || !(*pi)->ModelExtents(min, max))
+				continue;
+			anyVoid = true;
+			onFloor = onFloor || (lo.x > min.x - MinEdge && hi.x < max.x + MinEdge
+					&& lo.y > min.y - MinEdge && hi.y < max.y + MinEdge && std::fabs(at.z - min.z) < MinEdge * 2);
+		}
+		if(anyVoid && !onFloor)
+		{
+			error = QString("must stand on the floor of a room void listed before it: \"at\" z at the void's bottom, "
+					"and the whole %1 x %2 ft footprint inside the room").arg(hi.x - lo.x, 0, 'f', 1).arg(hi.y - lo.y, 0, 'f', 1);
+			return false;
+		}
+		return AddPart(console, obj, parts, error);
+	}
+
+	bool ReadConsole(const QJsonObject& obj, AuScParts& parts, QString& error)
 	{
 		AuPoint at;
 		if(!ReadPoint(obj.value("at"), at))
@@ -148,35 +188,29 @@ namespace
 		const double len = Length(look);
 		look = AuPoint(look.x / len, look.y / len, 0);
 
-		// If the file has rooms, the operator has to be in one, at the right height above its floor.
-		bool anyVoid = false, inVoid = false;
-		for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
+		const QString station = obj.value("station").toString();
+		if(station == "helm")
 		{
-			AuPoint min, max;
-			if(!(*pi)->IsRoomVoid() || (*pi)->AssociatedPartId() || !(*pi)->ModelExtents(min, max))
-				continue;
-			anyVoid = true;
-			inVoid = inVoid || (at.x > min.x && at.x < max.x && at.y > min.y && at.y < max.y
-					&& std::fabs(at.z - min.z - CharacterInset) < MinEdge * 2);
+			if(look.y < 1 - MinEdge)
+			{
+				error = "is a helm, which must face forward: \"look\": [0,1,0]";
+				return false;
+			}
+			AuScConsoleHelm console;
+			return AddConsole(console, obj, at, look, parts, error);
 		}
-		if(anyVoid && !inVoid)
+		if(station == "navigator")
 		{
-			error = QString("needs \"at\" inside a room void listed before it, %1 ft above its floor").arg(CharacterInset);
-			return false;
+			AuScConsoleNavigator console;
+			return AddConsole(console, obj, at, look, parts, error);
 		}
-
-		// Screen size and placement measured from the helm of an existing, working ship.
-		const double distance = 2.1, height = 2.25, halfWidth = 0.47, halfHeight = 0.235;
-		const AuPoint up(0, 0, 1);
-		const AuPoint across = Cross(up, AuPoint(-look.x, -look.y, 0));
-		const AuPoint center(at.x + look.x * distance, at.y + look.y * distance, at.z + height);
-		const AuPoint corner1(center.x - across.x * halfWidth, center.y - across.y * halfWidth, center.z - halfHeight);
-		const AuPoint corner2(center.x + across.x * halfWidth, center.y + across.y * halfWidth, center.z + halfHeight);
-		const AuMatrix4x4 screenPlane(center, across, up);
-
-		AuScStationHelm helm;
-		helm.MakeStation(AuScStation::Operator_Sit, at, at, corner1, corner2, screenPlane);
-		return AddPart(helm, obj, parts, error);
+		if(station == "command")
+		{
+			AuScConsoleCommand console;
+			return AddConsole(console, obj, at, look, parts, error);
+		}
+		error = "needs \"station\": helm, navigator or command";
+		return false;
 	}
 
 	bool ReadWalkPath(const QJsonObject& obj, AuScParts& parts, QString& error)
@@ -721,15 +755,15 @@ namespace
 		const QString type = obj.value("type").toString();
 		if(type == "walkPath")
 			return ReadWalkPath(obj, parts, error);
-		if(type == "helm")
-			return ReadHelm(obj, parts, error);
+		if(type == "console")
+			return ReadConsole(obj, parts, error);
 		if(type == "hull" || type == "roomVoid" || type == "mesh" || type == "room")
 			return ReadShape(obj, parts, rooms, hulls, error);
 		if(type == "door" || type == "hullDoor")
 			return ReadDoor(obj, parts, rooms, hulls, type == "hullDoor", error);
 		if(type == "window")
 			return ReadWindow(obj, parts, rooms, hulls, error);
-		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor, window, helm or walkPath";
+		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor, window, console or walkPath";
 		return false;
 	}
 }

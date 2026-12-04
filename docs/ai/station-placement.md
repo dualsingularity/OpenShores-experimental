@@ -11,6 +11,12 @@ turn it to suit the room's shape. The reference ships mostly happen to put it to
 
 If the user has not said where the bridge goes, propose a spot or ask. For a helm, use `"look": [0, 1, 0]`.
 
+## Two kinds of station
+
+* **Swivel console** (with its own chair): can simply stand on the floor.
+* **Desk station** (a screen and operator position): needs a desk mesh designed for it, with the screen aligned to
+  the desk. Placed alone it is only a small panel floating in the air.
+
 ## Guidance for an agent
 
 | Room | What usually goes there |
@@ -47,5 +53,6 @@ corridor, and the sensor panel in a forward "Gravity Well". It also has transpor
 
 ## What the importer can do today
 
-Only `helm`. It checks that the operator is inside a room void at the right height. It does **not** check that the room
-is sensible or that the screen is clear of walls and furniture.
+Swivel consoles for `helm`, `navigator` and `command`. It checks that the console stands on a room floor, inside the
+room, without overlapping another console, and that a helm faces forward. It does **not** check that the room is
+sensible, or for clearance from doors or furniture. Desk stations are not imported yet.
