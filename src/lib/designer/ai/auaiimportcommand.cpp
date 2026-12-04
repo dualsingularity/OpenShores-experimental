@@ -15,6 +15,7 @@
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QPointer>
+#include <QRegularExpression>
 #include <QTimer>
 #include <algorithm>
 
@@ -70,7 +71,16 @@ namespace
 		design.ReportDesign(report);
 		QStringList messages;
 		report.OkToManufacture(messages, &design);
-		return messages;
+		// Only errors and warnings; the report also carries notes, such as the blueprint size, that always change.
+		QStringList problems;
+		const QRegularExpression markup("<[^>]*>");
+		foreach(QString message, messages)
+		{
+			message.remove(markup);
+			if(message.startsWith("Error") || message.startsWith("Warning"))
+				problems.append(message);
+		}
+		return problems;
 	}
 
 	// Adds 'parts' to a private copy, as the designer will.
