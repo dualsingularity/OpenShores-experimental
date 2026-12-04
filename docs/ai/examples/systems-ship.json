@@ -65,8 +65,8 @@
  {"type": "panel", "group": "Engine", "system": "capacitor", "center": [-10, -61, 4.9], "facing": [1, 0, 0]},
  {"type": "panel", "group": "Engine", "system": "lifeSupport", "center": [-10, -53, 4.9], "facing": [1, 0, 0]},
  {"type": "console", "station": "navigator", "group": "Bridge", "at": [3.3, 38, 2.5], "look": [0, 1, 0]},
- {"type": "console", "station": "sensor", "group": "Bridge", "at": [-3.3, 38, 2.5], "look": [0, 1, 0]},
- {"type": "console", "station": "command", "group": "Fore", "at": [-4, 5, 0.5], "look": [0, 1, 0]},
+ {"type": "console", "station": "command", "group": "Bridge", "at": [-3.3, 38, 2.5], "look": [0, 1, 0]},
+ {"type": "console", "station": "sensor", "group": "Fore", "at": [-4, 5, 0.5], "look": [0, 1, 0]},
  {"type": "console", "station": "shield", "group": "Fore", "at": [4, 5, 0.5], "look": [0, 1, 0]},
  {"type": "panel", "group": "Engine", "system": "sensor", "center": [10, -61, 4.9], "facing": [-1, 0, 0]},
  {"type": "panel", "group": "Engine", "system": "shield", "center": [10, -53, 4.9], "facing": [-1, 0, 0]}
