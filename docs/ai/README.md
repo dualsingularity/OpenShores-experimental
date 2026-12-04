@@ -208,7 +208,8 @@ See `examples/stage2-stairs-only-ship.json`.
   crew can step off clear of the hatch; walk paths drawn to those spots (at any height up to the path end) are led
   to the ends. A ladder linked to a hatch can only be climbed (`E`) while the hatch is open. Stand it against a
   wall, clear of doors, about 1.7 ft out from the rungs. Rungs and rails are ordinary `mesh` parts; end them below
-  the hatch so it closes cleanly. A ladder is narrow: give busy routes stairs or a lift as well.
+  the hatch so it closes cleanly. Make the hatch about 6.5 ft square, as on the stock Atlantis, and lead a walk
+  path straight off the top to a spot just past the hatch edge. Give busy routes stairs or a lift as well.
 
 ### barrier
 
