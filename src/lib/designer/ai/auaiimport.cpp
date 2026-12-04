@@ -20,12 +20,15 @@
 // jig cut through both walls with the designer's own jig cut. "through" is the axis the box passes along.
 // "console" is {"type":"console", "station":"helm"|"navigator"|"command", "at":[x,y,z], "look":[x,y,0]}: a swivel
 // console with its chair, standing on the floor at "at", facing "look" (default front; a helm must face front).
+// "panel" is {"system":"maneuverDrive"|"powerPlant"|"capacitor"|"lifeSupport", "center":[on the wall], "facing":[x,y,0]}.
+// A top level "systems" object gives hull volumes in cubic meters.
 // "deskStation" takes the same fields and makes a screen on a matching desk with a stool; "at" is the stool, on the floor.
 // "station" is a desk station on furniture of any design: {"station":..., "at":[seat on floor], "look":[x,y,0],
 // "screen":{"bottom":[x,y,z], "top":[x,y,z], "width":w}}. A mesh listed earlier must lie just behind the whole screen.
 // Coordinates are design coordinates in feet (+x left, +y front, +z up). Faces are flat, convex triangles or quads.
 #include "auaiimport.h"
 //
+#include "auscdesign.h"
 #include "auscface.h"
 #include "auscparts.h"
 #include <QJsonArray>
@@ -58,6 +61,8 @@ namespace
 	const double HullVoidInset = 1;			// Feet inside the sides of a hull doorway.
 	const double HullVoidReach = 4.6;		// Feet the hull void extends beyond a hull door, as on shipped designs.
 	const double MaxScreenGap = 0.3;		// Feet from a station screen back to the furniture under it.
+	const double PanelLift = 0.05;			// Feet a wall panel stands out from its wall.
+	const double PanelStandOff = 2;			// Feet in front of a panel that must be inside a room.
 	const double SeatedEye = 4;				// Feet above the floor.
 	const double HullPathReach = 1.5;		// Feet the walk path extends beyond a hull door.
 
@@ -81,6 +86,11 @@ namespace
 	double Length(const AuPoint& a)
 	{
 		return std::sqrt(Dot(a, a));
+	}
+
+	QStringList SystemNames()
+	{
+		return QStringList() << "maneuverDrive" << "powerPlant" << "capacitor" << "fuel" << "lifeSupport" << "hold";
 	}
 
 	bool ReadPoint(const QJsonValue& value, AuPoint& out)
@@ -948,7 +958,7 @@ namespace
 	{
 		for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
 		{
-			if((*pi)->Type() != AuScPart::Part_Mesh)
+			if((*pi)->Type() != AuScPart::Part_Mesh && !(*pi)->IsRoomMesh())
 				continue;
 			AuScFaceList faces;
 			(*pi)->Faces(faces);
@@ -1050,11 +1060,102 @@ namespace
 		return AddStation(obj, look, at, corner1, corner2, AuMatrix4x4(center, across, slope), parts, error);
 	}
 
+	// A service panel flat on a wall, facing into a room.
+	bool ReadPanel(const QJsonObject& obj, AuScParts& parts, QString& error)
+	{
+		AuPoint wall, facing;
+		if(!ReadPoint(obj.value("center"), wall) || !ReadPoint(obj.value("facing"), facing)
+				|| std::fabs(facing.z) > MinEdge || Length(facing) < MinEdge)
+		{
+			error = "needs \"center\", a point on a wall, and \"facing\", a level direction out of that wall";
+			return false;
+		}
+		const double len = Length(facing);
+		facing = AuPoint(facing.x / len, facing.y / len, 0);
+		const double width = obj.value("width").toDouble(3), height = obj.value("height").toDouble(3);
+		if(width < 0.5 || width > 6 || height < 0.5 || height > 6)
+		{
+			error = "needs \"width\" and \"height\" of 0.5 to 6 ft";
+			return false;
+		}
+
+		AuScPanelManeuverDrive maneuver;
+		AuScPanelPowerPlant power;
+		AuScPanelCapacitor capacitor;
+		AuScPanelLifeSupport life;
+		AuScScreen* panel = 0;
+		const QString system = obj.value("system").toString();
+		if(system == "maneuverDrive")
+			panel = &maneuver;
+		else if(system == "powerPlant")
+			panel = &power;
+		else if(system == "capacitor")
+			panel = &capacitor;
+		else if(system == "lifeSupport")
+			panel = &life;
+		else
+		{
+			error = "needs \"system\": maneuverDrive, powerPlant, capacitor or lifeSupport";
+			return false;
+		}
+
+		const AuPoint up(0, 0, 1);
+		const AuPoint across = Cross(up, facing);
+		const AuPoint center(wall.x + facing.x*PanelLift, wall.y + facing.y*PanelLift, wall.z);
+		for(int i=0; i<5; i++)
+		{
+			const double a = i ? (i & 1 ? 0.49 : -0.49) * width : 0, b = i ? (i > 2 ? 0.49 : -0.49) * height : 0;
+			if(!Backed(parts, AuPoint(center.x + across.x*a, center.y + across.y*a, center.z + b), facing))
+			{
+				error = "is not wholly on a wall: \"center\" must be on a room or mesh face listed earlier, facing "
+						"\"facing\", clear of doorways, windows and edges";
+				return false;
+			}
+		}
+
+		const AuPoint corner1(center.x - across.x*width/2, center.y - across.y*width/2, center.z - height/2);
+		const AuPoint corner2(center.x + across.x*width/2, center.y + across.y*width/2, center.z + height/2);
+		// The space in front of the panel, where someone stands to use it.
+		const AuPoint front(center.x + facing.x*PanelStandOff, center.y + facing.y*PanelStandOff, center.z);
+		const AuPoint lo(std::min(corner1.x, std::min(corner2.x, front.x)), std::min(corner1.y, std::min(corner2.y, front.y)),
+				corner1.z);
+		const AuPoint hi(std::max(corner1.x, std::max(corner2.x, front.x)), std::max(corner1.y, std::max(corner2.y, front.y)),
+				corner2.z);
+		bool anyVoid = false, inVoid = false;
+		for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
+		{
+			AuPoint min, max;
+			if(!(*pi)->ModelExtents(min, max))
+				continue;
+			const bool overlaps = lo.x < max.x - MinEdge && hi.x > min.x + MinEdge && lo.y < max.y - MinEdge
+					&& hi.y > min.y + MinEdge && lo.z < max.z - MinEdge && hi.z > min.z + MinEdge;
+			if(overlaps && ((*pi)->IsDoor() || (*pi)->IsConsole() || dynamic_cast<const AuScScreen*>(*pi)))
+			{
+				error = "is in front of or behind a door, station or other panel";
+				return false;
+			}
+			if(!(*pi)->IsRoomVoid() || (*pi)->AssociatedPartId())
+				continue;
+			anyVoid = true;
+			inVoid = inVoid || (front.x > min.x && front.x < max.x && front.y > min.y && front.y < max.y
+					&& front.z > min.z && front.z < max.z);
+		}
+		if(anyVoid && !inVoid)
+		{
+			error = QString("needs a room void %1 ft in front of it, so someone can stand there").arg(PanelStandOff);
+			return false;
+		}
+		panel->MakeScreen(corner1, corner2, AuMatrix4x4(center, across, up));
+		return AddPart(*panel, obj, parts, error);
+	}
+
 	bool ReadPart(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, RoomRefs& hulls, QString& error)
 	{
 		const QString type = obj.value("type").toString();
 		if(type == "walkPath")
 			return ReadWalkPath(obj, parts, error);
+		if(type == "panel")
+			return ReadPanel(obj, parts, error);
 		if(type == "station")
 			return ReadStation(obj, parts, error);
 		if(type == "deskStation")
@@ -1067,12 +1168,12 @@ namespace
 			return ReadDoor(obj, parts, rooms, hulls, type == "hullDoor", error);
 		if(type == "window")
 			return ReadWindow(obj, parts, rooms, hulls, error);
-		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor, window, console, deskStation, station or walkPath";
+		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor, window, console, deskStation, station, panel or walkPath";
 		return false;
 	}
 }
 
-bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& error)
+bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& error, QHash<QString, quint32>* systems)
 {
 	if(json.size() > MaxFileBytes)
 	{
@@ -1093,7 +1194,24 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 		return false;
 	}
 	const QJsonArray array = root.value("parts").toArray();
-	if(array.isEmpty() || array.size() > MaxParts)
+	QHash<QString, quint32> volumes;
+	const QJsonObject systemObject = root.value("systems").toObject();
+	for(QJsonObject::const_iterator si = systemObject.constBegin(); si != systemObject.constEnd(); ++si)
+	{
+		const double v = si.value().toDouble(-1);
+		if(!SystemNames().contains(si.key()) || v < 0 || v > 1e9 || v != std::floor(v))
+		{
+			error = QString("\"systems\" takes whole cubic meters for %1.").arg(SystemNames().join(", "));
+			return false;
+		}
+		volumes.insert(si.key(), quint32(v));
+	}
+	if(!volumes.isEmpty() && !systems)
+	{
+		error = "System volumes cannot be applied here.";
+		return false;
+	}
+	if((array.isEmpty() && volumes.isEmpty()) || array.size() > MaxParts)
 	{
 		error = QString("The file needs 1 to %1 parts.").arg(MaxParts);
 		return false;
@@ -1109,5 +1227,38 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 		}
 	}
 	Retexture(parts);
+	if(systems)
+		*systems = volumes;
+	return true;
+}
+
+bool AuAiImport::ApplySystems(const QHash<QString, quint32>& systems, AuScDesign& design, QString& error)
+{
+	design.RefreshObstructionsCache();		// Also works out the hull volume.
+	auto volume = [&](const char* name, quint32 current)
+	{
+		return systems.value(name, current);
+	};
+	const quint32 maneuver = volume("maneuverDrive", design.ManeuverDriveVolume());
+	const quint32 power = volume("powerPlant", design.PowerPlantVolume());
+	const quint32 capacitor = volume("capacitor", design.CapacitorVolume());
+	const quint32 fuel = volume("fuel", design.FuelVolume());
+	const quint32 life = volume("lifeSupport", design.LifeSupportVolume());
+	const quint32 hold = volume("hold", design.HoldVolume());
+	const quint64 used = quint64(maneuver) + power + capacitor + fuel + life + hold + design.ArmorVolume()
+			+ design.BayVolume() + design.CryoBerthVolume() + design.FTLDriveVolume() + design.SensorVolume()
+			+ design.ShieldVolume();
+	if(used > design.HullVolume())
+	{
+		error = QString("The systems need %1 cubic meters but the hull holds %2.").arg(used).arg(design.HullVolume());
+		return false;
+	}
+	design.SetManeuverDriveVolume(maneuver);
+	design.SetPowerPlantVolume(power);
+	design.SetCapacitorVolume(capacitor);
+	design.SetFuelVolume(fuel);
+	design.SetLifeSupportVolume(life);
+	design.SetHoldVolume(hold);
+	design.SetSkeletonVolume(quint32(design.HullVolume() - used));
 	return true;
 }

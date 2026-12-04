@@ -57,6 +57,14 @@
 * `deskStation`: a ready-made sample desk for when the user has no design in mind. Same fields as `console`. Makes a screen laid on a sloped desk (4 ft wide, 3 ft high) with a stool.
   `at` is the stool, on the floor; the desk's back is 3.2 ft ahead of it. See `examples/desk-station.json`.
   Mesh and hull faces may also take `"paint": "#rrggbb"`.
+* `panel`: a service panel on a wall: `{"type": "panel", "system": "powerPlant", "center": [3,-14,4.9],
+  "facing": [0,1,0]}`. `system` is `maneuverDrive`, `powerPlant`, `capacitor` or `lifeSupport`. `center` is on a room
+  or mesh face listed earlier, usually about 4.4 ft above the floor; `facing` points out of the wall. `width` and
+  `height` default to 3 ft. The panel must be wholly on the wall, with room to stand 2 ft in front and clear of doors.
+* `systems` (top level, beside `parts`): hull volumes in cubic meters for `maneuverDrive`, `powerPlant`, `capacitor`,
+  `fuel`, `lifeSupport` and `hold`. Unnamed volumes are kept and the rest of the hull goes to skeleton. Propose figures
+  to the user before using them. Undo removes imported parts but not these volumes; change them in design properties.
+  Give the design a name in the designer. See `examples/engine-room.json`.
 * A ship with no helm starts preview at the design origin, as in `main`, which may leave the player below the floor.
 * `texture` is a palette slot, 0 to 14. Textures repeat every 8 ft, upright on walls and aligned front to back on floors and ceilings. After doors and windows are cut, the importer maps
   every visible face again, so cut pieces and linings are not smeared; linings use slot 0. Window panes get a plain

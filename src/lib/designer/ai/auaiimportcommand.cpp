@@ -38,7 +38,8 @@ void AuAiExport::RunImportCommand(AuDesignerView* view)
 
 	AuScParts parts;
 	QString error;
-	if(!AuAiImport::FromJson(file.read(5 * 1024 * 1024), parts, error))
+	QHash<QString, quint32> systems;
+	if(!AuAiImport::FromJson(file.read(5 * 1024 * 1024), parts, error, &systems))
 	{
 		QMessageBox::warning(view, title, error);
 		return;
@@ -63,6 +64,32 @@ void AuAiExport::RunImportCommand(AuDesignerView* view)
 		return;
 	}
 
-	// One call, so that one Undo removes everything imported.
+	// One call, so that one Undo removes all the imported parts.
 	auApp->DesignerAddParts(parts);
+
+	if(systems.isEmpty())
+		return;
+
+	// System volumes are design properties, set the way the properties dialog sets them. Undo does not cover them.
+	AuScDesign* copy = 0;
+	view->LockSceneAtom(&person);
+	if(person)
+	{
+		DaDesigner* designer = person->FindParentDesignerInEnv();
+		if(designer)
+		{
+			const AuScDesign* design = dynamic_cast<const AuScDesign*>(designer->LockDesignForRead());
+			if(design)
+				copy = new AuScDesign(*design);
+			designer->UnlockDesign();
+		}
+	}
+	view->UnlockSceneAtom();
+	if(!copy)
+		return;
+	if(AuAiImport::ApplySystems(systems, *copy, error))
+		auApp->DesignerSetProperties(*copy);
+	else
+		QMessageBox::warning(view, title, error + QObject::tr(" The parts were imported, but no system volumes were set."));
+	delete copy;
 }

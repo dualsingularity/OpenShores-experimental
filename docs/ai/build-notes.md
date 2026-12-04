@@ -60,3 +60,6 @@ shows 74 on its hull door barriers.
 * **Desk station screens float slightly** off their furniture: about 0.08 ft on `deskStation` (as on the sample it was
   measured from) and 0.05 ft in `examples/custom-desk.json`. Both work. On a `station`, put the screen closer to the
   surface to reduce the gap, leaving enough to avoid flicker.
+
+* **Ship systems:** volumes and maneuver drive, power plant, capacitor and life support panels import. Sensors,
+  shields and FTL drives need their stations first and are not imported.
