@@ -124,6 +124,11 @@ parking spots, vehicle spots and launch pads must not overlap.
   `steps` (0 to 9) shapes in between. The retracted shape is empty unless `"showRetracted": true`. Make one entry
   per leg. The extended legs set how high the ship sits.
 
+**Hangar and launch tube doors:** size them for the vehicles. Model sizes (width x length x height, ft):
+Space Fighter F1 28 x 30 x 8, F2 26 x 28 x 8, Space Transport 37 x 27 x 8, Helicopter 17 x 24 x 8, Space Rocket
+20 x 40 x 20. A door box 52 ft wide reaching 25 ft above the floor leaves about 7 ft each side of a transport and
+clears a rocket.
+
 See `examples/stage3-hangar-ship.json`.
 
 ## Examples
