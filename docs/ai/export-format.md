@@ -44,3 +44,5 @@ below appear only where they apply.
 | `segments`, `joins` | Walk and ladder paths: each segment's `from` and `to` (`ladder`, `lift` and stops where used), and the ids of paths sharing an end point |
 | `door` | `automatic`, `hullDoor`, `turboLiftDoor`, `initiallyLocked`, remote door kinds |
 | `currentState`, `states` | Doors, lifts, landing gear, turrets: `faces` show the current state; each state lists its extents, if it has faces |
+* A turbo lift also lists `stops` (`name`, and the car's `offset` from where it was drawn) and `atStop`; a landing door's
+  `door.stop` names its stop.
