@@ -22,6 +22,9 @@
 * `walkPath`: `{"type": "walkPath", "from": [x,y,z], "to": [x,y,z]}`. Put both ends inside a room void.
 * Keep room voids about 1.64 ft (0.5 m) inside walls. The bottom of the void is what characters stand on, so make
   it level with the visible floor.
+* Raised deck: a void's floor may ramp up to a higher level part (and the room floor with it). Stations may stand on
+  any level part. Doors still need the bottom of both rooms level, so start the ramp inside the room, past the door,
+  and keep windows in wall segments the ramp's breaks do not split. See `examples/fitted-bridge-ship.json`.
 * Walk paths are used by NPCs only. Put them 1.64 ft (0.5 m) above the floor.
 * `room`: interior walls that a door can cut. (A `hull` takes a `"ref"` too, for hull doors.) Wound like a `mesh`. Give it a `"ref"` name.
 * `door`: `{"type": "door", "walls": ["Aft", "Fore"], "min": [-3,-0.5,0.5], "max": [3,0.5,8.5], "automatic": true}`.

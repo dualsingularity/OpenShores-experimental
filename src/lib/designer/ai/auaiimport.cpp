@@ -147,6 +147,44 @@ namespace
 		return true;
 	}
 
+	// True if "p" lies on a level face of the void: its floor, or a raised deck within it.
+	bool OnVoidFloor(const AuScPart& room, const AuPoint& p)
+	{
+		AuScFaceList faces;
+		room.Faces(faces);
+		for(AuScFaceList::const_iterator fi = faces.cbegin(); fi != faces.cend(); ++fi)
+		{
+			const AuPoint n = (*fi)->FaceNormal();
+			if(std::fabs(n.z) < 0.999 || std::fabs((*fi)->Vertex(0).z - p.z) > MinEdge * 2)
+				continue;
+			int left = 0, right = 0;
+			const int count = (*fi)->VertexCount();
+			for(int k=0; k<count; k++)
+			{
+				const AuPoint a = (*fi)->Vertex(k), b = (*fi)->Vertex((k+1)%count);
+				const double side = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+				left += side > 1e-3;
+				right += side < -1e-3;
+			}
+			if(!left || !right)
+				return true;
+		}
+		return false;
+	}
+
+	// True if the whole rectangle "lo" to "hi" is over level floor of the void at height "z", perhaps over several faces.
+	bool OverVoidFloor(const AuScPart& room, const AuPoint& lo, const AuPoint& hi, double z)
+	{
+		AuPoint min, max;
+		if(!room.ModelExtents(min, max) || z > max.z - 1)
+			return false;
+		for(int i=0; i<=4; i++)
+			for(int j=0; j<=4; j++)
+				if(!OnVoidFloor(room, AuPoint(lo.x + (hi.x - lo.x) * i / 4, lo.y + (hi.y - lo.y) * j / 4, z)))
+					return false;
+		return true;
+	}
+
 	// A swivel console with its own chair, placed on the floor like the designer's console commands do.
 	bool AddConsole(AuScConsole& console, const QJsonObject& obj, const AuPoint& at, const AuPoint& look,
 			AuScParts& parts, QString& error)
@@ -175,13 +213,12 @@ namespace
 			if(!(*pi)->IsRoomVoid() || (*pi)->AssociatedPartId() || !(*pi)->ModelExtents(min, max))
 				continue;
 			anyVoid = true;
-			onFloor = onFloor || (lo.x > min.x - MinEdge && hi.x < max.x + MinEdge
-					&& lo.y > min.y - MinEdge && hi.y < max.y + MinEdge && std::fabs(at.z - min.z) < MinEdge * 2);
+			onFloor = onFloor || OverVoidFloor(**pi, lo, hi, at.z);
 		}
 		if(anyVoid && !onFloor)
 		{
-			error = QString("must stand on the floor of a room void listed before it: \"at\" z at the void's bottom, "
-					"and the whole %1 x %2 ft footprint inside the room").arg(hi.x - lo.x, 0, 'f', 1).arg(hi.y - lo.y, 0, 'f', 1);
+			error = QString("must stand on the floor of a room void listed before it: \"at\" z at the void's bottom "
+					"or a raised level part of it, and the whole %1 x %2 ft footprint over that floor").arg(hi.x - lo.x, 0, 'f', 1).arg(hi.y - lo.y, 0, 'f', 1);
 			return false;
 		}
 		return AddPart(console, obj, parts, error);
@@ -896,13 +933,13 @@ namespace
 			if(!(*pi)->IsRoomVoid() || (*pi)->AssociatedPartId() || !(*pi)->ModelExtents(min, max))
 				continue;
 			anyVoid = true;
-			onFloor = onFloor || (lo.x > min.x - MinEdge && hi.x < max.x + MinEdge
-					&& lo.y > min.y - MinEdge && hi.y < max.y + MinEdge && std::fabs(at.z - min.z) < MinEdge * 2);
+			onFloor = onFloor || OverVoidFloor(**pi, lo, hi, at.z);
 		}
 		if(anyVoid && !onFloor)
 		{
-			error = QString("must stand on the floor of a room void listed before it: \"at\" z at the void's bottom, "
-					"and the whole station, %1 x %2 ft, inside the room").arg(hi.x - lo.x, 0, 'f', 1).arg(hi.y - lo.y, 0, 'f', 1);
+			error = QString("must stand on the floor of a room void listed before it: \"at\" z at the void's bottom "
+					"or a raised level part of it, and the whole station, %1 x %2 ft, over that floor")
+					.arg(hi.x - lo.x, 0, 'f', 1).arg(hi.y - lo.y, 0, 'f', 1);
 			return false;
 		}
 		return true;
