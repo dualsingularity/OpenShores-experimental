@@ -74,10 +74,15 @@ namespace
 	const double PanelLift = 0.05;			// Feet a wall panel stands out from its wall.
 	const double PanelStandOff = 2;			// Feet in front of a panel that must be inside a room.
 	const double SeatedEye = 4;				// Feet above the floor.
+	// Crew climb until their middle is within 1 ft of a ladder end, then stand. A person's middle is about 3.3 ft up, so
+	// the ends must be that high, and the top higher still or their feet are left inside the hatch.
+	const double LadderFoot = 3.5;			// Feet the ladder path starts above the lower floor.
+	const double LadderHead = 4.5;			// Feet the ladder path ends above the upper floor.
 	const double HullPathReach = 1.5;		// Feet the walk path extends beyond a hull door.
 
 	typedef QHash<QString, quint16> RoomRefs;	// "ref" name to part id.
 	QHash<QString, quint16> doorRefs;			// "ref" name of a door or hatch to part id.
+	QVector<QPair<AuPoint, AuPoint> > ladderEnds;	// Floor point of each ladder end and where its path ends.
 	QList<QList<quint16> > liftLinks;			// Walk paths that each turbo lift connects to one another.
 
 	// The extents of a part's faces as it is now. (ModelExtents of a door can stretch to the origin.)
@@ -2628,8 +2633,10 @@ namespace
 			return false;
 		}
 		const double len = Length(facing);
+		const AuPoint foot(bottom.x, bottom.y, bottom.z + LadderFoot), head(top.x, top.y, top.z + LadderHead);
+		ladderEnds << qMakePair(bottom, foot) << qMakePair(top, head);
 		AuScPathLadder path;
-		path.MakePath(bottom, top);
+		path.MakePath(foot, head);
 		path.SetFacing(AuPoint(facing.x / len, facing.y / len, 0));
 		if(obj.contains("hatch"))
 		{
@@ -2729,6 +2736,15 @@ namespace
 			{
 				double nearest = PathSnap;
 				AuPoint to = ends[e];
+				// A walk path drawn to a ladder, at any height up to its end, is led to that end.
+				typedef QPair<AuPoint, AuPoint> LadderEnd;
+				foreach(const LadderEnd& l, ladderEnds)
+					if(std::hypot(ends[e].x - l.first.x, ends[e].y - l.first.y) < 1 && ends[e].z > l.first.z - MinEdge
+							&& ends[e].z < l.second.z + 1)
+					{
+						ends[e] = to = l.second;
+						nearest = 0;
+					}
 				foreach(const AuPoint& d, doorEnds)
 				{
 					const double dist = Length(Sub(d, ends[e]));
@@ -2903,6 +2919,7 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 	bayVolumes.clear();
 	doorRefs.clear();
 	liftLinks.clear();
+	ladderEnds.clear();
 	const QString hullWrap = root.value("hullWrap").toString();
 	if(!hullWrap.isEmpty() && hullWrap != "long")
 	{
