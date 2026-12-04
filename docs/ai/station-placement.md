@@ -52,9 +52,8 @@ corridor, and the sensor panel in a forward "Gravity Well". It also has transpor
    engine room panel on the bridge of a ship that has an engine room.
 3. Check that the operator stands inside a room void, clear of doors, doorways and other stations.
 
-## What the importer can do today
+## What the importer checks
 
-Swivel consoles, desk stations on furniture of any design (`station`) a ready-made desk (`deskStation`) and four service panels (`panel`) for `helm`, `navigator` and
-`command`. It checks that the console stands on a room floor, inside the
-room, without overlapping another console, and that a helm faces forward. It does **not** check that the room is
+`README.md` lists the stations and panels it can make. It checks that a station stands on a room floor, inside the
+room, without overlapping another station, and that a helm faces forward. It does **not** check that the room is
 sensible, or for clearance from doors or furniture.

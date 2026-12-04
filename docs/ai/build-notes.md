@@ -1,12 +1,12 @@
 # Build notes: barriers and other extras
 
-Things a particular ship may need beyond what the importer creates. The importer does **not** create barriers; add them
-by hand in the designer for now.
+Cautions and finishing details for a particular ship. `README.md` describes the import format, including `barrier`
+and `hullVoid` entries.
 
 ## Barriers
 
 Barriers are invisible in the finished ship. In `main` they do two jobs: they block movement through their faces, and
-their faces can act as the floor under a character.
+their faces can act as the floor under a character. Use the list below to decide where one is needed.
 
 | Situation | What to consider |
 |---|---|
@@ -52,8 +52,9 @@ shows 74 on its hull door barriers.
 * **Existing walls:** doors and windows can only be cut into rooms and hulls that are in the same import file.
 * **Taller or wider doors:** the box in the file sets the size. Keep it below the ceiling and within both walls.
 * **NPC walk paths:** needed for NPCs only; path ends must meet to connect.
-* **Helm:** imported as a swivel `console`. Without one, preview starts at the design origin.
-* **Other stations and systems:** not imported yet. Add them and allocate hull volume in the designer.
+* **Helm:** imported as a swivel `console`, `deskStation` or `station`. Without one, preview starts at the design
+  origin.
+* **Ladders:** crew often hang up on them, so give them stairs or a lift. See `README.md`.
 
 ## Finishing details to revisit
 
@@ -61,5 +62,5 @@ shows 74 on its hull door barriers.
   measured from) and 0.05 ft in `examples/custom-desk.json`. Both work. On a `station`, put the screen closer to the
   surface to reduce the gap, leaving enough to avoid flicker.
 
-* **Ship systems:** volumes and maneuver drive, power plant, capacitor and life support panels import. A level 1
-  warp FTL drive imports with its engineer console and panel. Sensors and shields need their stations first.
+* **System volumes:** review each ship's volume allotment before it is treated as finished.
+* **Pod bays:** they import, but the game does not use them yet.

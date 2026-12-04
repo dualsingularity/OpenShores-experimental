@@ -96,7 +96,28 @@
 
 See `examples/simple-hull.json`, and `examples/cockpit.json` for a hull with a room inside.
 
-See `build-notes.md` for barriers and other extras a particular ship may need.
+See `build-notes.md` for cautions and finishing details a particular ship may need.
+
+## Examples
+
+| File in `examples/` | Shows |
+|---|---|
+| `simple-hull`, `cockpit` | A bare hull; a hull with a room |
+| `two-rooms-door`, `hull-door`, `windows` | Doors and windows |
+| `helm`, `desk-station`, `custom-desk`, `engine-room`, `starship` | Consoles, desks, service panels, system volumes, FTL |
+| `bridge-ship`, `canopy-ship`, `full-canopy-ship`, `fitted-bridge-ship` | Bridges and canopies |
+| `refit-ship`, `nacelle-ship` | Reworking a layout; nacelles |
+| `systems-ship`, `crew-ship`, `turret-ship` | Sensors and shields; berths; a turret |
+| `finished-ship`, `textured-ship` | Paint, lamps, decals, contrails; textures |
+| `stage1-stations-ship` | Weapon, medic, transporter and power relay stations, troop posts, pod bay |
+| `stage2-lift-only-ship`, `stage2-stairs-only-ship`, `stage2-ladder-only-ship`, `stage2-decks-ship` | Moving between decks, hatches, barriers, hull voids |
+
+## Not imported yet
+
+Flight operations (landing gear, vehicle and item parking spots, space vehicle launcher and tube, landing system) and
+fittings (alert, life support, mission and world map panels, remote camera, game table, berth name plate, custom
+decals). The importer only adds parts; it cannot yet replace, delete or repaint existing ones. Building parts,
+environment voids, editing aids and the designer station are left out.
 
 See `station-placement.md` before placing stations: it records which rooms they usually belong in.
 
@@ -211,7 +232,8 @@ See `examples/stage2-stairs-only-ship.json`.
   climb through or to start down. Stand it against a
   wall, clear of doors, about 1.7 ft out from the rungs. Rungs and rails are ordinary `mesh` parts; end them below
   the hatch so it closes cleanly. Make the hatch about 6.5 ft square, as on the stock Atlantis, and lead a walk
-  path straight off the top to a spot just past the hatch edge. **A ladder is not a crew route unless `"crew": true`**, because crew often hang up on them. Without
+  path straight off the top to a spot just past the hatch edge.
+* **A ladder is not a crew route unless `"crew": true`**, because crew often hang up on them. Without
   it, draw a walk path to the foot only, give every deck crew need stairs or a lift, and end an upper-deck walk path
   a few feet short of the ladder top so crew nearby head for that. A crew member right at the ladder may still go
   down it. With `"crew": true`, walk paths are led to both ends.
@@ -226,3 +248,6 @@ See `examples/stage2-stairs-only-ship.json`.
 `{"type": "hullVoid", "min", "max"}` (or `vertices` and `faces`), with optional `door` and `when`. Cancels collision
 with solid geometry inside it: use it for openings, and over decorative detail on the outside of the hull that
 people should not snag on. Where a smooth surface is still wanted there, add a barrier.
+
+Caution: in `main`, a barrier linked to a door does not keep its link state correctly through save and load. See
+`build-notes.md` before relying on one to block a doorway.
