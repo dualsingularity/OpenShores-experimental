@@ -42,7 +42,8 @@
 * NPC walk paths in the two rooms should end 3 ft beyond the middle of the wall (plus half its thickness), where the
   door's own path ends. See `examples/two-rooms-door.json`.
 * `console`: `{"type": "console", "station": "helm", "at": [0,7,0.5], "look": [0,1,0]}`: a swivel console with its
-  chair. `station` is `helm`, `navigator` or `command`. `at` is the swivel point on the floor (the room void's bottom).
+  chair. `station` is `helm`, `navigator`, `command` or `engineer`. An engineer console
+  provides a level 1 warp FTL drive. `at` is the swivel point on the floor (the room void's bottom).
   `look` is level, default front; a helm must face front. The footprint, about 3.3 ft wide, 2 ft behind `at` and 3.6 ft
   ahead of it, must fit inside a room void listed earlier. See `examples/helm.json`.
 * `station`: a desk station on furniture of **any design**. Make the desk, console bank, stool and so on from `mesh`
@@ -58,13 +59,19 @@
   `at` is the stool, on the floor; the desk's back is 3.2 ft ahead of it. See `examples/desk-station.json`.
   Mesh and hull faces may also take `"paint": "#rrggbb"`.
 * `panel`: a service panel on a wall: `{"type": "panel", "system": "powerPlant", "center": [3,-14,4.9],
-  "facing": [0,1,0]}`. `system` is `maneuverDrive`, `powerPlant`, `capacitor` or `lifeSupport`. `center` is on a room
+  "facing": [0,1,0]}`. `system` is `ftlDrive` (needs an engineer console listed earlier),
+  `maneuverDrive`, `powerPlant`, `capacitor` or `lifeSupport`. `center` is on a room
   or mesh face listed earlier, usually about 4.4 ft above the floor; `facing` points out of the wall. `width` and
   `height` default to 3 ft. The panel must be wholly on the wall, with room to stand 2 ft in front and clear of doors.
 * `systems` (top level, beside `parts`): hull volumes in cubic meters for `maneuverDrive`, `powerPlant`, `capacitor`,
-  `fuel`, `lifeSupport` and `hold`. Unnamed volumes are kept and the rest of the hull goes to skeleton. Propose figures
+  `fuel`, `lifeSupport`, `hold` and `ftlDrive`. Unnamed volumes are kept and the rest of the hull goes to skeleton. Propose figures
   to the user before using them. Undo removes imported parts but not these volumes; change them in design properties.
   Give the design a name in the designer. See `examples/engine-room.json`.
+* `structure` (top level): `starship` or `spacecraft`. A starship needs an engineer console, FTL drive volume and a
+  big enough capacitor, and so a big enough hull: FTL needs grow slowly with hull size, so small hulls cannot carry
+  them. At about 1,650 cubic meters, FTL 390 and capacitor 460 work. See `examples/starship.json`.
+* Hulls should look like craft, not boxes, unless the user wants otherwise: taper the nose, shape the engine section,
+  add wings or fins as extra `hull` parts. Keep walls flat and upright where doors and windows pass through.
 * A ship with no helm starts preview at the design origin, as in `main`, which may leave the player below the floor.
 * `texture` is a palette slot, 0 to 14. Textures repeat every 8 ft, upright on walls and aligned front to back on floors and ceilings. After doors and windows are cut, the importer maps
   every visible face again, so cut pieces and linings are not smeared; linings use slot 0. Window panes get a plain

@@ -61,5 +61,5 @@ shows 74 on its hull door barriers.
   measured from) and 0.05 ft in `examples/custom-desk.json`. Both work. On a `station`, put the screen closer to the
   surface to reduce the gap, leaving enough to avoid flicker.
 
-* **Ship systems:** volumes and maneuver drive, power plant, capacitor and life support panels import. Sensors,
-  shields and FTL drives need their stations first and are not imported.
+* **Ship systems:** volumes and maneuver drive, power plant, capacitor and life support panels import. A level 1
+  warp FTL drive imports with its engineer console and panel. Sensors and shields need their stations first.

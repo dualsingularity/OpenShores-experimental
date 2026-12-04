@@ -31,6 +31,7 @@
 #include "auscdesign.h"
 #include "auscface.h"
 #include "auscparts.h"
+#include "auscreporthelpers.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -90,7 +91,7 @@ namespace
 
 	QStringList SystemNames()
 	{
-		return QStringList() << "maneuverDrive" << "powerPlant" << "capacitor" << "fuel" << "lifeSupport" << "hold";
+		return QStringList() << "ftlDrive" << "maneuverDrive" << "powerPlant" << "capacitor" << "fuel" << "lifeSupport" << "hold";
 	}
 
 	bool ReadPoint(const QJsonValue& value, AuPoint& out)
@@ -224,7 +225,19 @@ namespace
 			AuScConsoleCommand console;
 			return AddConsole(console, obj, at, look, parts, error);
 		}
-		error = "needs \"station\": helm, navigator or command";
+		if(station == "engineer")
+		{
+			// The engineer position is what gives a starship its FTL drive.
+			if(obj.value("ftl").toString("warp1") != "warp1")
+			{
+				error = "has an unknown \"ftl\" drive; only warp1 is supported";
+				return false;
+			}
+			AuScConsoleEngineer console;
+			console.SetModule(CID_Warp1FTLDriveModule);
+			return AddConsole(console, obj, at, look, parts, error);
+		}
+		error = "needs \"station\": helm, navigator, command or engineer";
 		return false;
 	}
 
@@ -1083,6 +1096,7 @@ namespace
 		AuScPanelPowerPlant power;
 		AuScPanelCapacitor capacitor;
 		AuScPanelLifeSupport life;
+		AuScPanelFTLDrive ftl;
 		AuScScreen* panel = 0;
 		const QString system = obj.value("system").toString();
 		if(system == "maneuverDrive")
@@ -1093,9 +1107,24 @@ namespace
 			panel = &capacitor;
 		else if(system == "lifeSupport")
 			panel = &life;
+		else if(system == "ftlDrive")
+		{
+			// The panel serves the drive of an engineer console listed earlier.
+			quint16 engineer = 0;
+			for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
+				if((*pi)->Type() == AuScPart::Part_ConsoleEngineer)
+					engineer = pi.key();
+			if(!engineer)
+			{
+				error = "needs an engineer console listed before it";
+				return false;
+			}
+			ftl.SetAssociatedPart(engineer, 0);
+			panel = &ftl;
+		}
 		else
 		{
-			error = "needs \"system\": maneuverDrive, powerPlant, capacitor or lifeSupport";
+			error = "needs \"system\": ftlDrive, maneuverDrive, powerPlant, capacitor or lifeSupport";
 			return false;
 		}
 
@@ -1206,6 +1235,16 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 		}
 		volumes.insert(si.key(), quint32(v));
 	}
+	if(root.contains("structure"))
+	{
+		const QString name = root.value("structure").toString();
+		if(name != "starship" && name != "spacecraft")
+		{
+			error = "\"structure\" is starship or spacecraft.";
+			return false;
+		}
+		volumes.insert("structure", name == "starship" ? SC_Starship : SC_Spaceship);
+	}
 	if(!volumes.isEmpty() && !systems)
 	{
 		error = "System volumes cannot be applied here.";
@@ -1245,14 +1284,27 @@ bool AuAiImport::ApplySystems(const QHash<QString, quint32>& systems, AuScDesign
 	const quint32 fuel = volume("fuel", design.FuelVolume());
 	const quint32 life = volume("lifeSupport", design.LifeSupportVolume());
 	const quint32 hold = volume("hold", design.HoldVolume());
+	// The FTL drive belongs to an engineer position, so it is stored against that part.
+	AuScPartSet bays, drives;
+	design.Parts().BaysAndFTLDrives(bays, drives);
+	if(systems.contains("ftlDrive") && drives.size() != 1)
+	{
+		error = "\"ftlDrive\" needs a design with exactly one engineer position with an FTL drive.";
+		return false;
+	}
+	const quint32 ftl = volume("ftlDrive", design.FTLDriveVolume());
 	const quint64 used = quint64(maneuver) + power + capacitor + fuel + life + hold + design.ArmorVolume()
-			+ design.BayVolume() + design.CryoBerthVolume() + design.FTLDriveVolume() + design.SensorVolume()
+			+ design.BayVolume() + design.CryoBerthVolume() + ftl + design.SensorVolume()
 			+ design.ShieldVolume();
 	if(used > design.HullVolume())
 	{
 		error = QString("The systems need %1 cubic meters but the hull holds %2.").arg(used).arg(design.HullVolume());
 		return false;
 	}
+	if(systems.contains("structure"))
+		design.SetStructure(SPACECRAFT_STRUCTURE(systems.value("structure")));
+	if(systems.contains("ftlDrive"))
+		design.SetFTLDriveVolume(*drives.cbegin(), ftl);
 	design.SetManeuverDriveVolume(maneuver);
 	design.SetPowerPlantVolume(power);
 	design.SetCapacitorVolume(capacitor);

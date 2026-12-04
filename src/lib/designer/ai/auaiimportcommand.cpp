@@ -11,6 +11,60 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QMessageBox>
+#include <QPointer>
+#include <QTimer>
+
+namespace
+{
+	// A private copy of the design as the view currently has it, or 0 if no spacecraft design is open.
+	AuScDesign* CopyDesign(AuDesignerView* view)
+	{
+		AuScDesign* copy = 0;
+		DaPerson* person;
+		view->LockSceneAtom(&person);
+		if(person)
+		{
+			DaDesigner* designer = person->FindParentDesignerInEnv();
+			if(designer)
+			{
+				const AuScDesign* design = dynamic_cast<const AuScDesign*>(designer->LockDesignForRead());
+				if(design)
+					copy = new AuScDesign(*design);
+				designer->UnlockDesign();
+			}
+		}
+		view->UnlockSceneAtom();
+		return copy;
+	}
+
+	// The view's copy of the design catches up with added parts a moment later, and only then are the part ids the
+	// real ones, which the FTL drive volume depends on. So wait for the parts, then set the design properties.
+	void ApplyWhenAdded(AuDesignerView* view, const QHash<QString, quint32>& systems, int partCount, const QString& title,
+			int triesLeft)
+	{
+		QPointer<AuDesignerView> guard(view);
+		QTimer::singleShot(200, view, [=]()
+		{
+			if(!guard)
+				return;
+			AuScDesign* copy = CopyDesign(guard);
+			if(!copy)
+				return;
+			if(copy->Parts().count() < partCount && triesLeft > 0)
+				ApplyWhenAdded(guard, systems, partCount, title, triesLeft - 1);
+			else
+			{
+				QString error = QObject::tr("The new parts did not appear in time.");
+				if(copy->Parts().count() >= partCount && AuAiImport::ApplySystems(systems, *copy, error))
+					auApp->DesignerSetProperties(*copy);		// Set the way the properties dialog sets them.
+				else
+					QMessageBox::warning(guard, title,
+							error + QObject::tr(" The parts were imported, but no design properties were set."));
+			}
+			delete copy;
+		});
+	}
+}
 
 void AuAiExport::RunImportCommand(AuDesignerView* view)
 {
@@ -45,29 +99,15 @@ void AuAiExport::RunImportCommand(AuDesignerView* view)
 		return;
 	}
 
-	// A private copy of the open design. The view's copy only catches up with changes later, so system volumes are
-	// worked out on this one, with the new parts added to it here, before anything is sent to the designer.
-	AuScDesign* copy = 0;
-	DaPerson* person;
-	view->LockSceneAtom(&person);
-	if(person)
-	{
-		DaDesigner* designer = person->FindParentDesignerInEnv();
-		if(designer)
-		{
-			const AuScDesign* design = dynamic_cast<const AuScDesign*>(designer->LockDesignForRead());
-			if(design)
-				copy = new AuScDesign(*design);
-			designer->UnlockDesign();
-		}
-	}
-	view->UnlockSceneAtom();
+	AuScDesign* copy = CopyDesign(view);
 	if(!copy)
 	{
 		QMessageBox::warning(view, title, QObject::tr("Open a spacecraft design first."));
 		return;
 	}
+	const int partCount = copy->Parts().count() + parts.count();
 
+	// Try the design properties on the copy first, so that nothing is imported if they cannot be applied.
 	if(!systems.isEmpty())
 	{
 		AuScParts added;
@@ -82,12 +122,11 @@ void AuAiExport::RunImportCommand(AuDesignerView* view)
 			return;
 		}
 	}
+	delete copy;
 
-	// One call, so that one Undo removes all the imported parts.
+	// One call, so that one Undo removes all the imported parts. Undo does not cover design properties.
 	auApp->DesignerAddParts(parts);
 
-	// System volumes are design properties, set the way the properties dialog sets them. Undo does not cover them.
 	if(!systems.isEmpty())
-		auApp->DesignerSetProperties(*copy);
-	delete copy;
+		ApplyWhenAdded(view, systems, partCount, title, 50);
 }
