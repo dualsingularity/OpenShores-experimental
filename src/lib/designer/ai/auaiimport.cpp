@@ -954,6 +954,7 @@ namespace
 		int texture;
 		QColor paint;			// Optional "paint": "#aarrggbb".
 		bool fit;				// Optional "fit": one copy of the texture covers the face.
+		double glow;			// Optional "selfIllumination": 0 lit naturally, 1 fully self lit.
 	};
 
 	bool ReadShape(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, RoomRefs& hulls, QString& error)
@@ -1017,6 +1018,14 @@ namespace
 				return false;
 			}
 			face.fit = f.value("fit").toBool(false);
+			face.glow = f.value("selfIllumination").toDouble(-1);
+			if(!f.contains("selfIllumination"))
+				face.glow = 0;
+			else if(face.glow < 0 || face.glow > 1)
+			{
+				error = where + "has a bad \"selfIllumination\"; use a number from 0 to 1";
+				return false;
+			}
 			if(f.contains("paint"))
 			{
 				face.paint = QColor(f.value("paint").toString());
@@ -1150,6 +1159,8 @@ namespace
 				face->TextureUnwrap(quint8(faces[i].texture), TextureSize, false, 0, AuMatrix4x4());
 			if(type != "roomVoid" && faces[i].paint.isValid())
 				face->SetPaint(faces[i].paint);
+			if(type != "roomVoid" && faces[i].glow > 0)
+				face->SetSelfIllumination(float(faces[i].glow));
 			if(type != "roomVoid" && faces[i].fit)
 			{
 				QVector<AuPoint> corners;

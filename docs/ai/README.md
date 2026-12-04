@@ -132,6 +132,9 @@ needs its console, or the design fails finalization.
   the palette window numbers them 1-15). An entry is `{"library": "Wall Metal"}` or
   `{"name": "deck", "png": "<base64>"}`, at most 256 x 256. Entries not named are kept. 1 follows the hull material.
 * A face's `"paint"` covers its texture when opaque; use `"#aarrggbb"` with partial alpha to tint it.
+* A face's `"selfIllumination"` (0 to 1, the designer's Self Illumination finish) keeps it visible without light.
+  Downward faces get very little ambient light and look black indoors; about 0.3 suits ceilings and 0.75 lamp
+  fixtures. It lights nothing else and has no flare.
 * A face with `"fit": true` shows one copy of its texture instead of repeating every 8 ft.
 * `"glassTexture"` sets the slot windows take their tint from.
 * Import sets the palette separately from the parts, so Undo of the import may leave it changed. See
