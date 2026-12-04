@@ -206,7 +206,9 @@ See `examples/stage2-stairs-only-ship.json`.
 * `{"type": "ladder", "bottom", "top", "facing": [0,-1,0], "hatch": "h"}`: `bottom` and `top` are points **on** the
   lower and upper floors. The ladder path is made from 3.5 ft above the first to 4.5 ft above the second, where
   crew can step off clear of the hatch; walk paths drawn to those spots (at any height up to the path end) are led
-  to the ends. A ladder linked to a hatch can only be climbed (`E`) while the hatch is open. Stand it against a
+  to the ends. The ladder is made in several pieces, so that crew bumped off it take hold again. Only the pieces from
+  just under the upper deck are linked to the hatch: players can start up from below, and need the hatch open to
+  climb through or to start down. Stand it against a
   wall, clear of doors, about 1.7 ft out from the rungs. Rungs and rails are ordinary `mesh` parts; end them below
   the hatch so it closes cleanly. Make the hatch about 6.5 ft square, as on the stock Atlantis, and lead a walk
   path straight off the top to a spot just past the hatch edge. Give busy routes stairs or a lift as well.

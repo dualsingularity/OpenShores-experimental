@@ -78,6 +78,8 @@ namespace
 	// the ends must be that high, and the top higher still or their feet are left inside the hatch.
 	const double LadderFoot = 3.5;			// Feet the ladder path starts above the lower floor.
 	const double LadderHead = 4.5;			// Feet the ladder path ends above the upper floor.
+	const double LadderUnder = 3.9;			// Feet below the upper floor where the ladder is first jointed,
+	const double LadderOver = 1;			// and feet above it where it is jointed again.
 	const double HullPathReach = 1.5;		// Feet the walk path extends beyond a hull door.
 
 	typedef QHash<QString, quint16> RoomRefs;	// "ref" name to part id.
@@ -2623,6 +2625,13 @@ namespace
 		return true;
 	}
 
+	// The point at height "z" on the line from "a" to "b".
+	AuPoint Between(const AuPoint& a, const AuPoint& b, double z)
+	{
+		const double t = (z - a.z) / (b.z - a.z);
+		return AuPoint(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, z);
+	}
+
 	bool ReadLadder(const QJsonObject& obj, AuScParts& parts, QString& error)
 	{
 		AuPoint bottom, top, facing;
@@ -2635,20 +2644,38 @@ namespace
 		const double len = Length(facing);
 		const AuPoint foot(bottom.x, bottom.y, bottom.z + LadderFoot), head(top.x, top.y, top.z + LadderHead);
 		ladderEnds << qMakePair(bottom, foot) << qMakePair(top, head);
-		AuScPathLadder path;
-		path.MakePath(foot, head);
-		path.SetFacing(AuPoint(facing.x / len, facing.y / len, 0));
+		quint16 hatch = 0;
 		if(obj.contains("hatch"))
 		{
-			const quint16 id = doorRefs.value(obj.value("hatch").toString());
-			if(!id)
+			hatch = doorRefs.value(obj.value("hatch").toString());
+			if(!hatch)
 			{
 				error = "needs \"hatch\" to be the \"ref\" of a hatch listed before it";
 				return false;
 			}
-			path.SetAssociatedPart(id, AuScDoor::Open);
 		}
-		return AddPart(path, obj, parts, error);
+		// Several pieces, as on shipped designs. A crew member bumped off on the way down only takes hold again where
+		// another piece of ladder begins; one long piece leaves them standing in the air. Only the pieces from just
+		// under the upper deck are linked to the hatch, so the ladder can be taken from below while it is closed.
+		QVector<AuPoint> joints;
+		joints << foot;
+		const double under = top.z - LadderUnder, over = top.z + LadderOver;
+		if(under > foot.z + 0.5)
+			joints << Between(foot, head, under);
+		if(over > joints.last().z + 0.5)
+			joints << Between(foot, head, over);
+		joints << head;
+		for(int i=1; i<joints.size(); i++)
+		{
+			AuScPathLadder path;
+			path.MakePath(joints[i-1], joints[i]);
+			path.SetFacing(AuPoint(facing.x / len, facing.y / len, 0));
+			if(hatch && joints[i].z > under + MinEdge)
+				path.SetAssociatedPart(hatch, AuScDoor::Open);
+			if(!AddPart(path, obj, parts, error))
+				return false;
+		}
+		return true;
 	}
 
 	// Visible steps along a ramp that the room void's floor provides, and the walk path up them.
