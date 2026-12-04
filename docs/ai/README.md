@@ -121,7 +121,7 @@ needs its console, or the design fails finalization.
 
 * `decal`: `{"type": "decal", "decal": "shipName", "center": [x,y,z], "facing": [1,0,0], "width": 14, "height": 2.4}`;
   shipName, empireName, empireFlag or captainName. The game fills them in. Put the whole decal on one flat face.
-* `lens`: a lamp, `"lens": "nav"`, `"strobe"`, `"beacon"` or `"light"` (plain, e.g. a ceiling fixture), with `"color"` and `vertices`/`faces` as a mesh.
+* `lens`: a lamp, `"lens": "nav"`, `"strobe"`, `"beacon"` or `"light"` (exterior floodlight only: it flares as brightly as the headlight, so draw indoor fixtures as pale meshes), with `"color"` and `vertices`/`faces` as a mesh.
 * `light`: `{"type": "light", "at": [x,y,z], "color": "#fff1e0", "range": 33}`; add `"aim": [0,1,0]` for a spot. A design holds only one (the headlight).
 * `contrail`: `{"type": "contrail", "at": [x,y,z]}`, an exhaust trail source behind a nozzle.
 * Paint rooms and hulls with a face's `"paint"`. See `examples/finished-ship.json`.
