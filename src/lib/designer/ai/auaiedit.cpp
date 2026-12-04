@@ -3,6 +3,7 @@
 #include "auaiedit.h"
 //
 #include "auaiimport.h"
+#include "auaiopening.h"
 #include "audesign.h"
 #include "auscdesign.h"
 #include "auscface.h"
@@ -300,6 +301,70 @@ namespace
 		return true;
 	}
 
+	// Gives an existing room, mesh or hull a new shape, keeping its id and what is linked to it.
+	bool Replace(const QJsonObject& change, quint16 id, const AuScParts& parts, const QSet<quint16>& deleted,
+			const QSet<quint16>& altered, AuAiEdit::Edit& edit, QString& error)
+	{
+		const AuScPart& part = *parts.value(id);
+		const int type = part.Type();
+		const QString kind = type == AuScPart::Part_Room ? "room" : type == AuScPart::Part_Mesh ? "mesh"
+				: type == AuScPart::Part_Hull ? "hull" : "";
+		if(kind.isEmpty())
+		{
+			error = "can only replace the shape of a room, mesh or hull";
+			return false;
+		}
+		if(altered.contains(id) || deleted.contains(id))
+			error = "replaces a part that the file also changes or deletes";
+		if(!error.isEmpty())
+			return false;
+		QJsonObject shape = change.value("shape").toObject();
+		shape.insert("type", kind);
+		shape.remove("ref");
+		QJsonObject doc;
+		doc.insert("format", QString("openshores-ai-import"));
+		doc.insert("version", 1);
+		doc.insert("parts", QJsonArray() << shape);
+		AuScParts made;
+		QString why;
+		if(!AuAiImport::FromJson(QJsonDocument(doc).toJson(), made, why) || made.count() != 1)
+		{
+			error = "has a bad \"shape\": " + why;
+			return false;
+		}
+		AuScFaceList faces;
+		(*made.cbegin())->Faces(faces);
+		AuScPart* copy = part.Clone();
+		copy->SetFaces(faces);
+		// Doors and windows set in the old walls would not follow, and fittings must still have a surface under them.
+		QList<quint16> ids = parts.keys();
+		std::sort(ids.begin(), ids.end());
+		foreach(quint16 other, ids)
+		{
+			const AuScPart* fitting = parts.value(other);
+			if(!error.isEmpty() || other == id || deleted.contains(other))
+				continue;
+			const bool opening = fitting->IsDoor() || fitting->Type() == AuScPart::Part_Window;
+			if(!opening && !fitting->IsConsole() && fitting->Type() != AuScPart::Part_Decal
+					&& !dynamic_cast<const AuScScreen*>(fitting))
+				continue;
+			if(opening ? !AuAiOpening::LiesOn(*fitting, part) : AuAiOpening::KeepsSupport(*fitting, part, *copy))
+				continue;
+			error = opening ? QString("replaces a part that %1 is set in; remove it with removeOpening in the same file")
+					.arg(Label(other, *fitting))
+					: QString("would leave %1 without the surface it is on; keep that surface, or delete the fitting")
+					.arg(Label(other, *fitting));
+		}
+		if(!error.isEmpty())
+		{
+			delete copy;
+			return false;
+		}
+		delete edit.changed.take(id);		// A filled opening in the old shape no longer matters.
+		edit.changed.insert(id, copy);
+		return true;
+	}
+
 	// What moving or deleting parts may leave for someone to put right.
 	void Warn(const AuScDesign& design, const QSet<quint16>& moved, const QSet<quint16>& deleted, QStringList& warnings)
 	{
@@ -361,7 +426,9 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 		return false;
 	}
 	const AuScParts& parts = design.Parts();
-	QSet<quint16> moved, deleted, repainted;
+	QSet<quint16> moved, deleted, repainted, filled;
+	QList<int> replacements;
+	QList<quint16> openings;
 	for(int i=0; i<changes.size(); i++)
 	{
 		const QJsonObject change = changes[i].toObject();
@@ -370,8 +437,8 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 		const quint16 id = number >= 1 && number <= 0xffff && number == std::floor(number) ? quint16(number) : 0;
 		const AuScPart* part = id ? parts.value(id) : 0;
 		QString why;
-		if(op != "repaint" && op != "move" && op != "delete")
-			why = "needs \"op\" to be repaint, move or delete";
+		if(op != "repaint" && op != "move" && op != "delete" && op != "removeOpening" && op != "replace")
+			why = "needs \"op\" to be repaint, move, delete, removeOpening or replace";
 		else if(!part)
 			why = "names a part \"id\" that is not in the design";
 		else if(part->IsSealed() && !part->ArchId().IsNull() && part->ArchId() != viewerId)
@@ -382,7 +449,20 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 			why = "changes a part that the file also deletes";
 		else if(CheckExpected(change, *part, why))		// Always against the part as exported.
 		{
-			if(op == "delete")
+			if(op == "replace")
+				replacements.append(i);		// Made after the other changes, when what is on the part is known.
+			else if(op == "removeOpening")
+			{
+				if(!part->IsDoor() && part->Type() != AuScPart::Part_Window)
+					why = "can only remove the opening of a door, hull door or window";
+				else if(part->IsDoor() && part->IsTurboLiftDoor())
+					why = "names a turbolift door, whose opening cannot be filled yet";
+				else if(moved.contains(id) || repainted.contains(id))
+					why = "changes a part that the file also deletes";
+				else
+					openings.append(id);
+			}
+			else if(op == "delete")
 			{
 				deleted.insert(id);
 				edit.deleted.append(id);
@@ -418,6 +498,78 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 			error = QString("Change %1 %2.").arg(i).arg(why);
 			return false;
 		}
+	}
+	// The openings to remove go, with everything linked to them, and the walls around are closed up.
+	QSet<quint16> going = deleted;
+	foreach(quint16 id, openings)
+		going.insert(id);
+	for(bool grew = true; grew && !openings.isEmpty();)
+	{
+		grew = false;
+		for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
+		{
+			const quint16 other = (*pi)->AssociatedPartId();
+			if(!other || going.contains(pi.key()) || !openings.contains(other))
+				continue;
+			if((*pi)->IsLocked() || (*pi)->IsHidden() || edit.changed.contains(pi.key()))
+			{
+				error = QString("%1 goes with a removed opening, but is locked, hidden or also changed.")
+						.arg(Label(pi.key(), **pi));
+				return false;
+			}
+			going.insert(pi.key());
+			openings.append(pi.key());
+			grew = true;
+		}
+	}
+	foreach(quint16 id, openings)
+	{
+		const AuScPart* part = parts.value(id);
+		if(!deleted.contains(id))
+		{
+			deleted.insert(id);
+			edit.deleted.append(id);
+		}
+		if(!part->IsDoor() && part->Type() != AuScPart::Part_Window)
+		{
+			edit.summary << "Delete " + Label(id, *part);
+			continue;
+		}
+		QList<quint16> walls;
+		QString why;
+		if(!AuAiOpening::Fill(id, parts, going, edit.changed, walls, why))
+		{
+			error = QString("%1 %2.").arg(Label(id, *part), why);
+			return false;
+		}
+		QStringList names;
+		foreach(quint16 wall, walls)
+		{
+			const AuScPart* w = parts.value(wall);
+			if(w->IsSealed() && !w->ArchId().IsNull() && w->ArchId() != viewerId)
+			{
+				error = QString("%1 is sealed by another architect.").arg(Label(wall, *w));
+				return false;
+			}
+			filled.insert(wall);
+			names << Label(wall, *w);
+		}
+		edit.summary << (names.isEmpty() ? "Remove " + Label(id, *part)
+				: QString("Remove %1 and fill the opening in %2").arg(Label(id, *part), names.join(", ")));
+	}
+	foreach(int i, replacements)
+	{
+		const QJsonObject change = changes[i].toObject();
+		const quint16 id = quint16(change.value("id").toDouble(0));
+		QString why;
+		if(!Replace(change, id, parts, deleted, moved + repainted, edit, why))
+		{
+			error = QString("Change %1 %2.").arg(i).arg(why);
+			return false;
+		}
+		filled.remove(id);
+		edit.summary << "Replace the shape of " + Label(id, *parts.value(id));
+		edit.warnings << "Check lights, furniture, voids and walk paths around the reshaped " + Label(id, *parts.value(id)) + ".";
 	}
 	// A part left linked to a deleted one would point at nothing, or later at an unrelated new part.
 	for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
@@ -456,7 +608,14 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 		}
 		edit.refs.insert(ri.key(), id);
 	}
-	Warn(design, moved, deleted, edit.warnings);
+	// Openings that were filled in need no warning; the paths that led to them do.
+	QSet<quint16> gone = deleted;
+	foreach(quint16 id, openings)
+		gone.remove(id);
+	Warn(design, moved, gone, edit.warnings);
+	if(!openings.isEmpty())
+		edit.warnings << "Walk paths that led through a removed door are left where they are; check them. Seams may show "
+				"where holes were filled.";
 	return true;
 }
 

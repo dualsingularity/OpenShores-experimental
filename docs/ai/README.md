@@ -211,5 +211,5 @@ See `examples/stage4-fittings-ship.json`.
 
 ## Not imported yet
 
-The importer cannot yet replace a part's shape or link new parts to existing ones (see `editing.md`). Building parts, environment
+Changing existing parts, including replacing shapes, is covered in `editing.md`. Building parts, environment
 voids, editing aids, the designer station and the spacecraft parking spot are left out.

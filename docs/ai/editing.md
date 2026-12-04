@@ -1,6 +1,6 @@
 # Changing existing parts
 
-An AI import file may carry a `"changes"` list that repaints, moves or deletes parts already in the design, and `"refs"` that let new
+An AI import file may carry a `"changes"` list that repaints, moves, deletes or reshapes parts already in the design and takes out doors and windows, and `"refs"` that let new
 parts cut into or attach to existing ones. Read this
 before writing one, especially before touching doors or windows.
 
@@ -40,6 +40,8 @@ new parts are added.
   Texture coordinates are kept. Voids and paths cannot be repainted.
 * `move` takes `by` `[x,y,z]` in feet and/or `rotate` `{"about": [x,y,z], "degrees": d}`. A turn is about a vertical
   axis, positive clockwise seen from above (front goes to starboard), and happens before the shift.
+* `removeOpening` takes out a door, hull door or window and closes the walls. See "Doors and windows" below.
+* `replace` gives a room, mesh or hull a new shape. See "Replacing a shape" below.
 * `delete` removes the part. Every part whose `associatedPart` is a deleted part must be deleted in the same file.
 
 Locked parts, hidden parts and parts sealed by another architect cannot be changed.
@@ -76,12 +78,12 @@ given earlier with `"ref"`:
 
 ## What does not follow a change
 
-The importer changes only the parts named. Work out the rest from the export.
+Apart from `removeOpening`, the importer changes only the parts named. Work out the rest from the export.
 
 | Changing | Also deal with |
 |---|---|
 | Any part with linked parts (`associatedPart`) | Move or delete the linked parts too: a door's voids and walk path, a hull door's hull void, a berth's name plate |
-| A door, hull door or window | The openings in the walls. See below |
+| A door, hull door or window | The openings in the walls. Use `removeOpening`; see below |
 | A room or hull | Its doors, windows, wall panels, decals and lights, and the room void inside it |
 | Furniture | Whatever stands on or against it: station screens, berths, stools |
 | A walk path, room void, ladder, stairs or lift | Crew routes. Paths join only where ends meet exactly |
@@ -94,34 +96,62 @@ not check routes broken by moving or deleting.
 
 ## Doors and windows
 
-A door or window is a part set into a **hole cut in the walls**. Moving or deleting it leaves the walls as they are.
+A door or window is a part set into a **hole cut in the walls**. `delete` and `move` leave the walls as they are, so
+use `removeOpening` instead.
 
-To find what belongs to a door: the door part, every part whose `associatedPart` is its id, and the walls (rooms, and
-the hull for a hull door) whose faces surround its `min`/`max` box. A window has no linked voids or paths.
+**Removing a door or window**
 
-**Deleting a door or window**
+```json
+{"op": "removeOpening", "id": 57, "expect": {"type": "Automatic Door", "min": [0,-14,0], "max": [12,0,9.5]}}
+```
 
-1. Delete it and every part linked to it.
-2. Close the opening in each wall: add a `room` or `mesh` part with faces covering the hole, on the plane of the wall,
-   matching the texture and paint of the faces around it. The wall's exported faces show the edges of the hole.
-3. Repair the walk paths that ran through the doorway, or delete those that now lead into the wall.
+* The part goes, with everything linked to it (a door's voids and walk path, a hull door's hull void). Do not list those.
+* Linings are removed and each hole is covered by a new face with the paint and texture of the wall beside it, the
+  texture carried straight across. Seams may show as extra edges in the designer.
+* Only rectangular openings square to the axes, in flat walls, can be filled. Slanted canopy windows, four-cornered
+  `outline` windows that are not rectangles and turbolift doors are refused. For those, rebuild the walls (see below).
+* Where two panes share one opening between two rooms, remove both in the same file.
+* **Walk paths in the rooms that led to the door stay.** `delete` them or leave them only if they still lead somewhere.
 
 **Moving a door or window**
 
-Moving the part alone is only right when the holes already match its new place. A new door can be cut into an
-existing wall with `refs`, but the old hole cannot yet be filled automatically. If the old hole may be patched by hand,
-delete as above and add the new door with `refs`, in one file. For a clean wall instead, in one file:
+One file does it: `removeOpening` the old one, name the walls in `"refs"` (quoting them as exported), add the new
+`door`, `hullDoor` or `window` in `parts`, `delete` the walk paths that led to the old doorway and add paths to the
+new one. A moved door is a new part: set its `group`, `texture` and `automatic` again, and redo any change made to
+the old one, such as paint or animation.
 
-1. Delete the door or window, its linked parts, and each wall part it is set in. Delete anything linked to those walls.
-2. Add replacement walls without that hole (`room` and `hull` with a `ref`), then the `door`, `hullDoor` or `window`
-   at the new place, as in an ordinary import.
-3. A replaced wall loses **all** its openings and the exported faces include the cuts. Rebuild every other door and
-   window in it the same way, and check panels, decals and lights on it.
-4. Add walk paths joining the new doorway to the rest.
+```json
+{"format": "openshores-ai-import", "version": 1,
+ "changes": [
+   {"op": "removeOpening", "id": 57, "expect": {"type": "Automatic Door", "min": [0,-14,0], "max": [12,0,9.5]}},
+   {"op": "delete", "id": 52, "expect": {"type": "Walk Path", "min": [0,-9,2.14], "max": [9,-9,2.14]}}
+ ],
+ "refs": {"lounge": {"id": 36, "expect": {...}}, "quarters": {"id": 38, "expect": {...}}},
+ "parts": [
+   {"type": "door", "group": "Lounge", "walls": ["lounge","quarters"], "min": [-12,-15,0.5], "max": [-6,-11,9.5]},
+   {"type": "walkPath", "from": [0,-9,2.14], "to": [-9,-9,2.14]}
+ ]}
+```
 
-Tell the user this rebuilds walls, and propose it before writing the file.
+**When a hole cannot be filled automatically**, delete the door or window, its linked parts and each wall part it is
+set in, then add replacement walls and every opening they need, as in an ordinary import. Tell the user this rebuilds
+walls, and propose it before writing the file.
+
+## Replacing a shape
+
+```json
+{"op": "replace", "id": 15, "expect": {"type": "Mesh", "min": [...], "max": [...]},
+ "shape": {"vertices": [...], "faces": [{"v": [0,1,2,3], "texture": 2, "paint": "#8a2a2a"}]}}
+```
+
+* `shape` is written like an imported `room`, `mesh` or `hull` (the kind of the part), with the same winding rules.
+  The part keeps its id, name, group and links. All old faces, paint and openings are lost, so give them again.
+* A door or window set in the old shape must be taken out with `removeOpening` in the same file. New ones may then be
+  cut into the new shape by naming it in `"refs"` (quoting it as exported).
+* A console, berth, screen, panel or decal must keep the surface it lies against, or be deleted in the same file.
+* Voids, walk paths, lights, furniture and hull volume do not follow. Check them.
 
 ## Not yet possible
 
-* Replacing a part's shape while keeping its id.
-* Filling an old opening automatically.
+* Filling slanted or irregular openings.
+* Replacing the shape of anything but rooms, meshes and hulls.
