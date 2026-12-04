@@ -39,6 +39,9 @@
   `walls` names a room, then a hull or another room. The box is a window jig passing along `through` (`x`, `y` or `z`),
   cut with the designer's jig cut. Keep it inside the room's wall, clear of floor, ceiling and corners. A room and hull
   get one pane at the hull; two rooms get a pane each. See `examples/windows.json`.
+  Optional `"outline": [[a,b],[a,b],[a,b],[a,b]]` makes a four-cornered opening instead of a rectangle, for tapered
+  faces such as the angled strips beside a canopy. The pairs go round the opening along the two axes other than
+  `through` (for `z`: x,y); `min` and `max` then only matter along `through`. See `examples/fitted-bridge-ship.json`.
 * NPC walk paths in the two rooms should end 3 ft beyond the middle of the wall (plus half its thickness), where the
   door's own path ends. See `examples/two-rooms-door.json`.
 * `console`: `{"type": "console", "station": "helm", "at": [0,7,0.5], "look": [0,1,0]}`: a swivel console with its

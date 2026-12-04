@@ -32,6 +32,7 @@
 #include "auscface.h"
 #include "auscparts.h"
 #include "auscreporthelpers.h"
+#include <algorithm>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -260,24 +261,88 @@ namespace
 	}
 
 	// An axis aligned box, wound clockwise as seen from outside like all designer solids.
-	AuScFaceList Box(const AuPoint& lo, const AuPoint& hi)
+	// A closed six-faced solid. Corner "c" is at the high end of x, y and z as bits 1, 2 and 4 of its index say.
+	AuScFaceList Hexahedron(const AuPoint v[8])
 	{
 		const int corners[6][4] = {{0,2,3,1}, {4,5,7,6}, {0,1,5,4}, {2,6,7,3}, {0,4,6,2}, {1,3,7,5}};	// CCW from outside.
-		const AuPoint normals[6] = {AuPoint(0,0,-1), AuPoint(0,0,1), AuPoint(0,-1,0), AuPoint(0,1,0), AuPoint(-1,0,0),
-				AuPoint(1,0,0)};
 		AuScFaceList list;
 		for(int f=0; f<6; f++)
 		{
+			AuPoint n = Cross(Sub(v[corners[f][2]], v[corners[f][0]]), Sub(v[corners[f][3]], v[corners[f][1]]));
+			const double len = Length(n);
+			n = AuPoint(n.x / len, n.y / len, n.z / len);
 			AuScPoint p[4];
 			for(int k=0; k<4; k++)
 			{
-				const int c = corners[f][3-k];
-				p[k] = AuScPoint(c & 1 ? hi.x : lo.x, c & 2 ? hi.y : lo.y, c & 4 ? hi.z : lo.z, 0, 0, normals[f]);
+				const AuPoint& c = v[corners[f][3-k]];
+				p[k] = AuScPoint(c.x, c.y, c.z, 0, 0, n);
 			}
 			AuScFaceQuad face(p[0], p[1], p[2], p[3]);
 			list.AddFace(face);
 		}
 		return list;
+	}
+
+	AuScFaceList Box(const AuPoint& lo, const AuPoint& hi)
+	{
+		AuPoint v[8];
+		for(int c=0; c<8; c++)
+			v[c] = AuPoint(c & 1 ? hi.x : lo.x, c & 2 ? hi.y : lo.y, c & 4 ? hi.z : lo.z);
+		return Hexahedron(v);
+	}
+
+	// A window jig with a four-cornered cross section: "outline" lists the corners, in order round the opening, as
+	// pairs along the two axes other than "axis". Sets "lo" and "hi" on those axes to the outline's extents.
+	bool ReadOutline(const QJsonValue& value, int axis, AuPoint& lo, AuPoint& hi, AuPoint corners[8], QString& error)
+	{
+		const QJsonArray list = value.toArray();
+		const int a = axis == 0 ? 1 : 0, b = axis == 2 ? 1 : 2;
+		double u[4], v[4];
+		bool good = list.size() == 4;
+		for(int i=0; good && i<4; i++)
+		{
+			const QJsonArray p = list.at(i).toArray();
+			good = p.size() == 2 && p.at(0).isDouble() && p.at(1).isDouble()
+					&& std::fabs(p.at(0).toDouble()) <= MaxCoordinate && std::fabs(p.at(1).toDouble()) <= MaxCoordinate;
+			u[i] = p.at(0).toDouble();
+			v[i] = p.at(1).toDouble();
+		}
+		int left = 0, right = 0;
+		for(int i=0; good && i<4; i++)
+		{
+			const int j = (i+1) % 4, k = (i+2) % 4;
+			const double turn = (u[j]-u[i]) * (v[k]-v[j]) - (v[j]-v[i]) * (u[k]-u[j]);
+			left += turn > MinEdge;
+			right += turn < -MinEdge;
+		}
+		if(!good || (left != 4 && right != 4))
+		{
+			error = "needs \"outline\" to be the four corners of a convex shape, in order, each as two numbers";
+			return false;
+		}
+		if(right)		// Take them counter-clockwise, so the solid is never inside out.
+		{
+			std::swap(u[1], u[3]);
+			std::swap(v[1], v[3]);
+		}
+		double min[3] = {lo.x, lo.y, lo.z}, max[3] = {hi.x, hi.y, hi.z};
+		min[a] = *std::min_element(u, u+4);
+		max[a] = *std::max_element(u, u+4);
+		min[b] = *std::min_element(v, v+4);
+		max[b] = *std::max_element(v, v+4);
+		const int order[4] = {0, 1, 3, 2};		// Outline corner for each combination of the high ends of "a" and "b".
+		for(int c=0; c<8; c++)
+		{
+			double q[3];
+			q[axis] = c & (1 << axis) ? max[axis] : min[axis];
+			const int i = order[((c >> a) & 1) | (((c >> b) & 1) << 1)];
+			q[a] = u[i];
+			q[b] = v[i];
+			corners[c] = AuPoint(q[0], q[1], q[2]);
+		}
+		lo = AuPoint(min[0], min[1], min[2]);
+		hi = AuPoint(max[0], max[1], max[2]);
+		return true;
 	}
 
 	// A void filling a doorway from one position to another along the way through, inset from the doorway's sides.
@@ -459,6 +524,10 @@ namespace
 			error = "needs \"through\" (x, y or z), and \"min\" and \"max\", each three numbers";
 			return false;
 		}
+		AuPoint corners[8];
+		const bool outlined = obj.contains("outline");		// Then "min" and "max" only matter along "through".
+		if(outlined && !ReadOutline(obj.value("outline"), axis, lo, hi, corners, error))
+			return false;
 		const double size[3] = {hi.x - lo.x, hi.y - lo.y, hi.z - lo.z};
 		for(int k=0; k<3; k++)
 			if(size[k] < MinWindowSize)
@@ -482,7 +551,7 @@ namespace
 
 		// Cut the two walls with a temporary window jig, exactly as the designer's jig cut does.
 		AuScWindowJig jig;
-		jig.AddFaces(Box(lo, hi));
+		jig.AddFaces(outlined ? Hexahedron(corners) : Box(lo, hi));
 		const quint16 jigId = AddPart(jig, obj, parts, error);
 		if(!jigId)
 			return false;
