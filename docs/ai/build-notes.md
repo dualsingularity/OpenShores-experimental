@@ -52,4 +52,5 @@ shows 74 on its hull door barriers.
 * **Existing walls:** doors and windows can only be cut into rooms and hulls that are in the same import file.
 * **Taller or wider doors:** the box in the file sets the size. Keep it below the ceiling and within both walls.
 * **NPC walk paths:** needed for NPCs only; path ends must meet to connect.
-* **Helm and systems:** not imported yet. Without a helm, preview starts at the design origin.
+* **Helm:** imported with `helm`. Without one, preview starts at the design origin.
+* **Other stations and systems:** not imported yet. Add them and allocate hull volume in the designer.
