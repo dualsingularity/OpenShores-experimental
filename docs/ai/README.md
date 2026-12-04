@@ -102,3 +102,7 @@ See `station-placement.md` before placing stations: it records which rooms they 
 
 When writing import files, round coordinates to 4 decimals (0.0001 ft). The importer and exporter do not round, so
 existing geometry is not shifted.
+
+Sensors and shields: `console` also takes `"station": "sensor"` or `"shield"` (energy shields), `panel` takes
+`"system": "sensor"` or `"shield"`, and `"systems"` takes `sensor`, `shield` and `cryoBerth`. A system with volume
+needs its console, or the design fails finalization.

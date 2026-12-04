@@ -92,7 +92,8 @@ namespace
 
 	QStringList SystemNames()
 	{
-		return QStringList() << "ftlDrive" << "maneuverDrive" << "powerPlant" << "capacitor" << "fuel" << "lifeSupport" << "hold";
+		return QStringList() << "ftlDrive" << "maneuverDrive" << "powerPlant" << "capacitor" << "fuel" << "lifeSupport" << "hold"
+				<< "sensor" << "shield" << "cryoBerth";
 	}
 
 	bool ReadPoint(const QJsonValue& value, AuPoint& out)
@@ -263,6 +264,18 @@ namespace
 			AuScConsoleCommand console;
 			return AddConsole(console, obj, at, look, parts, error);
 		}
+		if(station == "sensor")
+		{
+			AuScConsoleSensor console;
+			console.SetModule(CID_SensorModule);
+			return AddConsole(console, obj, at, look, parts, error);
+		}
+		if(station == "shield")
+		{
+			AuScConsoleShield console;
+			console.SetModule(CID_EnergyShieldModule);
+			return AddConsole(console, obj, at, look, parts, error);
+		}
 		if(station == "engineer")
 		{
 			// The engineer position is what gives a starship its FTL drive.
@@ -275,7 +288,7 @@ namespace
 			console.SetModule(CID_Warp1FTLDriveModule);
 			return AddConsole(console, obj, at, look, parts, error);
 		}
-		error = "needs \"station\": helm, navigator, command or engineer";
+		error = "needs \"station\": helm, navigator, command, engineer, sensor or shield";
 		return false;
 	}
 
@@ -1203,6 +1216,8 @@ namespace
 		AuScPanelCapacitor capacitor;
 		AuScPanelLifeSupport life;
 		AuScPanelFTLDrive ftl;
+		AuScPanelSensor sensor;
+		AuScPanelShield shield;
 		AuScScreen* panel = 0;
 		const QString system = obj.value("system").toString();
 		if(system == "maneuverDrive")
@@ -1213,6 +1228,10 @@ namespace
 			panel = &capacitor;
 		else if(system == "lifeSupport")
 			panel = &life;
+		else if(system == "sensor")
+			panel = &sensor;
+		else if(system == "shield")
+			panel = &shield;
 		else if(system == "ftlDrive")
 		{
 			// The panel serves the drive of an engineer console listed earlier.
@@ -1230,7 +1249,7 @@ namespace
 		}
 		else
 		{
-			error = "needs \"system\": ftlDrive, maneuverDrive, powerPlant, capacitor or lifeSupport";
+			error = "needs \"system\": ftlDrive, maneuverDrive, powerPlant, capacitor, lifeSupport, sensor or shield";
 			return false;
 		}
 
@@ -1390,6 +1409,9 @@ bool AuAiImport::ApplySystems(const QHash<QString, quint32>& systems, AuScDesign
 	const quint32 fuel = volume("fuel", design.FuelVolume());
 	const quint32 life = volume("lifeSupport", design.LifeSupportVolume());
 	const quint32 hold = volume("hold", design.HoldVolume());
+	const quint32 sensor = volume("sensor", design.SensorVolume());
+	const quint32 shield = volume("shield", design.ShieldVolume());
+	const quint32 cryo = volume("cryoBerth", design.CryoBerthVolume());
 	// The FTL drive belongs to an engineer position, so it is stored against that part.
 	AuScPartSet bays, drives;
 	design.Parts().BaysAndFTLDrives(bays, drives);
@@ -1400,8 +1422,7 @@ bool AuAiImport::ApplySystems(const QHash<QString, quint32>& systems, AuScDesign
 	}
 	const quint32 ftl = volume("ftlDrive", design.FTLDriveVolume());
 	const quint64 used = quint64(maneuver) + power + capacitor + fuel + life + hold + design.ArmorVolume()
-			+ design.BayVolume() + design.CryoBerthVolume() + ftl + design.SensorVolume()
-			+ design.ShieldVolume();
+			+ design.BayVolume() + cryo + ftl + sensor + shield;
 	if(used > design.HullVolume())
 	{
 		error = QString("The systems need %1 cubic meters but the hull holds %2.").arg(used).arg(design.HullVolume());
@@ -1417,6 +1438,9 @@ bool AuAiImport::ApplySystems(const QHash<QString, quint32>& systems, AuScDesign
 	design.SetFuelVolume(fuel);
 	design.SetLifeSupportVolume(life);
 	design.SetHoldVolume(hold);
+	design.SetSensorVolume(sensor);
+	design.SetShieldVolume(shield);
+	design.SetCryoBerthVolume(cryo);
 	design.SetSkeletonVolume(quint32(design.HullVolume() - used));
 	return true;
 }
