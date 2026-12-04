@@ -85,6 +85,8 @@ namespace
 	typedef QHash<QString, quint16> RoomRefs;	// "ref" name to part id.
 	QHash<QString, quint16> doorRefs;			// "ref" name of a door or hatch to part id.
 	QVector<QPair<AuPoint, AuPoint> > ladderEnds;	// Floor point of each ladder end and where its path ends.
+	QSet<quint16> playerLadders;				// Pieces of ladders that are not meant as a crew route.
+	QVector<AuPoint> playerTops;				// Their top ends, which no walk path may meet.
 	QList<QList<quint16> > liftLinks;			// Walk paths that each turbo lift connects to one another.
 
 	// The extents of a part's faces as it is now. (ModelExtents of a door can stretch to the origin.)
@@ -2643,7 +2645,14 @@ namespace
 		}
 		const double len = Length(facing);
 		const AuPoint foot(bottom.x, bottom.y, bottom.z + LadderFoot), head(top.x, top.y, top.z + LadderHead);
-		ladderEnds << qMakePair(bottom, foot) << qMakePair(top, head);
+		// Crew often hang up on ladders, so one is only a way between decks if the file asks for that. Its foot still
+		// joins the walk paths: a ladder joined to nothing strands any crew member for whom it is the nearest path.
+		const bool crew = obj.value("crew").toBool(false);
+		ladderEnds << qMakePair(bottom, foot);
+		if(crew)
+			ladderEnds << qMakePair(top, head);
+		else
+			playerTops << head;
 		quint16 hatch = 0;
 		if(obj.contains("hatch"))
 		{
@@ -2672,8 +2681,11 @@ namespace
 			path.SetFacing(AuPoint(facing.x / len, facing.y / len, 0));
 			if(hatch && joints[i].z > under + MinEdge)
 				path.SetAssociatedPart(hatch, AuScDoor::Open);
-			if(!AddPart(path, obj, parts, error))
+			const quint16 id = AddPart(path, obj, parts, error);
+			if(!id)
 				return false;
+			if(!crew)
+				playerLadders.insert(id);
 		}
 		return true;
 	}
@@ -2748,6 +2760,8 @@ namespace
 			all.append(pi.key());
 			const AuScPathSeg seg = (*pi)->PathSegment(0);
 			AuScParts::const_iterator door = parts.constFind((*pi)->AssociatedPartId());
+			if(playerLadders.contains(pi.key()))
+				continue;			// Walk paths are only led to its foot, below.
 			if((door != parts.cend() && (*door)->IsDoor()) || (*pi)->Type() != AuScPart::Part_PathWalk)
 				doorEnds << seg.Loc1() << seg.Loc2();
 			else
@@ -2783,6 +2797,13 @@ namespace
 				}
 				ends[e] = to;
 			}
+			foreach(const AuPoint& t, playerTops)
+				if(Length(Sub(t, ends[0])) < MinEdge || Length(Sub(t, ends[1])) < MinEdge)
+				{
+					error = "A walk path reaches the top of a ladder that is not a crew route. End it short of the ladder, "
+							"or give the ladder \"crew\": true.";
+					return false;
+				}
 			if(Length(Sub(ends[0], ends[1])) >= MinEdge)
 				static_cast<AuScPathWalk*>(parts.value(id))->MakePath(ends[0], ends[1]);
 		}
@@ -2811,7 +2832,8 @@ namespace
 			{
 				const AuScPathSeg seg = parts.value(id)->PathSegment(0);
 				error = QString("The walk paths are not one network, so crew cannot get everywhere: the path from "
-						"(%1, %2, %3) to (%4, %5, %6) is not joined to the rest. Paths join only where ends meet exactly.")
+						"(%1, %2, %3) to (%4, %5, %6) is not joined to the rest. Paths join only where ends meet exactly, and "
+						"crew need stairs or a lift between decks unless a ladder has \"crew\": true.")
 						.arg(seg.Loc1().x).arg(seg.Loc1().y).arg(seg.Loc1().z)
 						.arg(seg.Loc2().x).arg(seg.Loc2().y).arg(seg.Loc2().z);
 				return false;
@@ -2947,6 +2969,8 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 	doorRefs.clear();
 	liftLinks.clear();
 	ladderEnds.clear();
+	playerLadders.clear();
+	playerTops.clear();
 	const QString hullWrap = root.value("hullWrap").toString();
 	if(!hullWrap.isEmpty() && hullWrap != "long")
 	{

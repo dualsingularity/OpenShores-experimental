@@ -203,7 +203,7 @@ See `examples/stage2-stairs-only-ship.json`.
   one room and the floor of the next. It is manual unless `"automatic": true`. `"switches": [above, below]` places the
   spot a player clicks on each deck (put it on a nearby wall and mark it with a small `mesh`). `"texture"` names a
   palette slot; give it a hatch picture so it is obvious in the floor (see `examples/stage2-ladder-only-ship.json`).
-* `{"type": "ladder", "bottom", "top", "facing": [0,-1,0], "hatch": "h"}`: `bottom` and `top` are points **on** the
+* `{"type": "ladder", "bottom", "top", "facing": [0,-1,0], "hatch": "h", "crew": false}`: `bottom` and `top` are points **on** the
   lower and upper floors. The ladder path is made from 3.5 ft above the first to 4.5 ft above the second, where
   crew can step off clear of the hatch; walk paths drawn to those spots (at any height up to the path end) are led
   to the ends. The ladder is made in several pieces, so that crew bumped off it take hold again. Only the pieces from
@@ -211,7 +211,10 @@ See `examples/stage2-stairs-only-ship.json`.
   climb through or to start down. Stand it against a
   wall, clear of doors, about 1.7 ft out from the rungs. Rungs and rails are ordinary `mesh` parts; end them below
   the hatch so it closes cleanly. Make the hatch about 6.5 ft square, as on the stock Atlantis, and lead a walk
-  path straight off the top to a spot just past the hatch edge. Give busy routes stairs or a lift as well.
+  path straight off the top to a spot just past the hatch edge. **A ladder is not a crew route unless `"crew": true`**, because crew often hang up on them. Without
+  it, draw a walk path to the foot only, give every deck crew need stairs or a lift, and end an upper-deck walk path
+  a few feet short of the ladder top so crew nearby head for that. A crew member right at the ladder may still go
+  down it. With `"crew": true`, walk paths are led to both ends.
 
 ### barrier
 
