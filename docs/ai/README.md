@@ -111,3 +111,9 @@ needs its console, or the design fails finalization.
   troop. `at` is the middle of a flat marker about 3.3 x 6.6 ft that someone lies on, long side along `look`. It is not
   a bed: draw the bunk as `mesh` parts under it (collision is not needed). Stack bunks at least 2 ft apart. Allow
   about 1 cubic meter of life support per berth. See `examples/crew-ship.json` (also has crates and a floor hatch for a cargo access room).
+
+* `turret`: a gun outside the hull worked from a screen on an interior wall. Needs sensors, and a troop berth to
+  staff it. `weapon` is energy, ballistic or launcher. `base` swivels about the vertical through `pivot`; `gun`
+  elevates about `gunPivot` and points at the bow (+y); both are given like `mesh` parts. `muzzle` is where shots
+  leave and `sight` is the gunner's camera, above the gun. `gunner` is `{"at": seat on the floor, "screen": point on
+  a wall, "facing": out of that wall, "width": 3, "height": 2}`. See `examples/turret-ship.json`.

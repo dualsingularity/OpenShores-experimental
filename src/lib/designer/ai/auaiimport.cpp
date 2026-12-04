@@ -1367,11 +1367,113 @@ namespace
 		return AddPart(*berth, obj, parts, error);
 	}
 
+	// The faces of a turret's "base" or "gun", given like a mesh's "vertices" and "faces".
+	bool ReadTurretMesh(const QJsonObject& obj, const char* name, AuScFaceList& faces, QString& error)
+	{
+		QJsonObject mesh = obj.value(name).toObject();
+		mesh["type"] = "mesh";
+		AuScParts scratch;
+		RoomRefs rooms, hulls;
+		QString why;
+		if(!ReadShape(mesh, scratch, rooms, hulls, why) || scratch.empty())
+		{
+			error = QString("\"%1\" %2").arg(name).arg(why.isEmpty() ? QString("needs \"vertices\" and \"faces\"") : why);
+			return false;
+		}
+		(*scratch.cbegin())->Faces(faces);
+		return true;
+	}
+
+	// A turret outside the hull, worked from a gunner's screen on a wall inside.
+	bool ReadTurret(const QJsonObject& obj, AuScParts& parts, QString& error)
+	{
+		const QString weapon = obj.value("weapon").toString("energy");
+		COMMODITYID module;
+		if(weapon == "energy")
+			module = CID_EnergyWeaponTurretModule;
+		else if(weapon == "ballistic")
+			module = CID_BallisticWeaponTurretModule;
+		else if(weapon == "launcher")
+			module = CID_WeaponLauncherTurretModule;
+		else
+		{
+			error = "needs \"weapon\": energy, ballistic or launcher";
+			return false;
+		}
+		AuPoint pivot, gunPivot, muzzle, sight;
+		if(!ReadPoint(obj.value("pivot"), pivot) || !ReadPoint(obj.value("gunPivot"), gunPivot)
+				|| !ReadPoint(obj.value("muzzle"), muzzle) || !ReadPoint(obj.value("sight"), sight))
+		{
+			error = "needs \"pivot\", \"gunPivot\", \"muzzle\" and \"sight\", each three numbers";
+			return false;
+		}
+		AuScFaceList base, gun;
+		if(!ReadTurretMesh(obj, "base", base, error) || !ReadTurretMesh(obj, "gun", gun, error))
+			return false;
+
+		const QJsonObject gunner = obj.value("gunner").toObject();
+		AuPoint at, wall, facing;
+		if(!ReadPoint(gunner.value("at"), at) || !ReadPoint(gunner.value("screen"), wall)
+				|| !ReadPoint(gunner.value("facing"), facing) || std::fabs(facing.z) > MinEdge || Length(facing) < MinEdge)
+		{
+			error = "needs \"gunner\": {\"at\": seat on the floor, \"screen\": a point on a wall, \"facing\": out of that wall}";
+			return false;
+		}
+		const double len = Length(facing);
+		facing = AuPoint(facing.x / len, facing.y / len, 0);
+		const double width = gunner.value("width").toDouble(3), height = gunner.value("height").toDouble(2);
+		const AuPoint up(0, 0, 1);
+		const AuPoint across = Cross(up, facing);
+		const AuPoint center(wall.x + facing.x*PanelLift, wall.y + facing.y*PanelLift, wall.z);
+		const double ahead = -Dot(Sub(center, at), facing);
+		if(width < 0.5 || width > 6 || height < 0.5 || height > 4 || ahead < 1 || ahead > 5
+				|| std::fabs(Dot(Sub(center, at), across)) > 1)
+		{
+			error = "needs a gunner's screen 1 to 5 ft in front of the seat, 0.5 to 6 ft wide and 0.5 to 4 ft high";
+			return false;
+		}
+		for(int i=0; i<5; i++)
+		{
+			const double a = i ? (i & 1 ? 0.49 : -0.49) * width : 0, b = i ? (i > 2 ? 0.49 : -0.49) * height : 0;
+			if(!Backed(parts, AuPoint(center.x + across.x*a, center.y + across.y*a, center.z + b), facing))
+			{
+				error = "has a gunner's screen that is not wholly on a wall listed earlier";
+				return false;
+			}
+		}
+		const AuPoint corner1(center.x - across.x*width/2, center.y - across.y*width/2, center.z - height/2);
+		const AuPoint corner2(center.x + across.x*width/2, center.y + across.y*width/2, center.z + height/2);
+		// Only the seat needs floor: the screen is on the wall, which is outside the room void.
+		if(!CheckStationFloor(parts, at, AuPoint(at.x - 0.6, at.y - 0.6, at.z), AuPoint(at.x + 0.6, at.y + 0.6, at.z), error))
+			return false;
+
+		AuScTurret turret;
+		turret.AddFaces(base);
+		turret.AddState(AuScTurret::Gun);		// Also makes it the current state.
+		turret.AddFaces(gun);
+		turret.SetState(AuScTurret::Base);
+		turret.SetBasePivot(pivot);
+		turret.SetBaseAxis(up);
+		turret.SetGunPivot(gunPivot);
+		turret.SetGunAxis(AuPoint(1, 0, 0));	// The gun points at the bow and elevates about the beam axis.
+		turret.SetGunEmitLoc(muzzle);
+		turret.SetGunEmitVec(AuPoint(0, 1, 0));
+		turret.SetGunSightLoc(sight);
+		const AuPoint seat(at.x, at.y, at.z + AuStation::SeatHeight());
+		const AuPoint toward(seat.x - facing.x*FeetPerMeter(), seat.y - facing.y*FeetPerMeter(), seat.z);
+		turret.MakeScreen(corner1, corner2, AuMatrix4x4(center, across, up));
+		turret.SetGunner(AuScTurret::Gunner_Sit, seat, toward);
+		turret.SetModule(module);
+		return AddPart(turret, obj, parts, error);
+	}
+
 	bool ReadPart(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, RoomRefs& hulls, QString& error)
 	{
 		const QString type = obj.value("type").toString();
 		if(type == "walkPath")
 			return ReadWalkPath(obj, parts, error);
+		if(type == "turret")
+			return ReadTurret(obj, parts, error);
 		if(type == "berth")
 			return ReadBerth(obj, parts, error);
 		if(type == "panel")
@@ -1388,7 +1490,7 @@ namespace
 			return ReadDoor(obj, parts, rooms, hulls, type == "hullDoor", error);
 		if(type == "window")
 			return ReadWindow(obj, parts, rooms, hulls, error);
-		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor, window, console, deskStation, station, panel, berth or walkPath";
+		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor, window, console, deskStation, station, panel, berth, turret or walkPath";
 		return false;
 	}
 }
