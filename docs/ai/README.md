@@ -86,6 +86,7 @@
   the rear and side walls the door or window cuts as single faces, and the nose ahead below the seated eye. See
   `examples/canopy-ship.json`, and
   `examples/full-canopy-ship.json` for a full canopy built from windscreen, roof and side panes with frames between.
+  `examples/refit-ship.json` moves the engine room aft and adds a section between it and the other rooms.
   `examples/nacelle-ship.json` adds engine nacelles and painted nozzles as extra hull parts, which also adds volume.
   `examples/fitted-bridge-ship.json` fits a bridge and windows inside an unchanged hull (preferred when the user likes the hull shape).
 * A ship with no helm starts preview at the design origin, as in `main`, which may leave the player below the floor.
