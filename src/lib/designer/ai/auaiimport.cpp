@@ -880,14 +880,14 @@ namespace
 			};
 			foreach(const QVector<int>& cap, caps)
 			{
-				QVector<int> near, far;
+				QVector<int> leftCap, rightCap;
 				foreach(int i, cap)
 				{
-					near.prepend(i);
-					far.append(i + n);
+					leftCap.prepend(i);
+					rightCap.append(i + n);
 				}
-				add(near);
-				add(far);
+				add(leftCap);
+				add(rightCap);
 			}
 			for(int i=0; i<n; i++)
 				add({ i, (i+1) % n, (i+1) % n + n, i + n });
