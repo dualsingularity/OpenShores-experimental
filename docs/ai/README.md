@@ -1,6 +1,7 @@
 # AI assistance in the spacecraft designer
 
 * **File → Export for AI** writes the open design as JSON. Refresh obstructions first for a current hull volume.
+  `performance` holds the designer's own figures and its errors and warnings (see Sizing system volumes).
 * **File → Import AI Changes** (offline designer only) adds new parts. One Undo removes the whole import.
 
 ## Import format, version 1
@@ -48,7 +49,7 @@
 * NPC walk paths in the two rooms should end 3 ft beyond the middle of the wall (plus half its thickness), where the
   door's own path ends. See `examples/two-rooms-door.json`.
 * `console`: `{"type": "console", "station": "helm", "at": [0,7,0.5], "look": [0,1,0]}`: a swivel console with its
-  chair. `station` is `helm`, `navigator`, `command` or `engineer`. An engineer console
+  chair. `station` is `helm`, `navigator`, `command` or `engineer` (`"ftl": "none"` for a spacecraft that is not a starship). An engineer console
   provides a level 1 warp FTL drive. `at` is the swivel point on the floor (the room void's bottom).
   `look` is level, default front; a helm must face front. The footprint, about 3.3 ft wide, 2 ft behind `at` and 3.6 ft
   ahead of it, must fit inside a room void listed earlier. See `examples/helm.json`.
@@ -130,6 +131,27 @@ Space Fighter F1 28 x 30 x 8, F2 26 x 28 x 8, Space Transport 37 x 27 x 8, Helic
 clears a rocket.
 
 See `examples/stage3-hangar-ship.json`.
+
+## Sizing system volumes
+
+Starting targets for quality 1 components, drawn from the stock spacecraft. Propose volumes to the user, who can
+override any target.
+
+| System | Target |
+|---|---|
+| Maneuver drive | Vertical acceleration of at least 30 m/s² (the designer warns below 10; stock ships have 25 to 65) |
+| Power plant | Output covers idle draw with shields up; add an engineer station if power plant plus drive exceeds 100 m³ |
+| FTL drive | About 5% above the volume needed to engage |
+| Capacitor | At least 5% above the energy to engage FTL, two full shots of any energy weapon, and no designer warning |
+| Fuel | About 7 days at idle, as the stock small ships; more for long range if the user wants it |
+| Life support | At least 1 m³ per berth, with some spare |
+| Sensor, shield | Only with their stations; size for the ship's role |
+| Hold | The cargo the user asks for |
+| Framework (`skeleton`) | Whatever is left; tell the user when it is more than about 20% |
+
+Results depend on the ship's mass, so fixed percentages do not work: import, then **Export for AI** and read
+`performance`, adjust, and show the user the final volumes and figures. `examples/stage3-hangar-ship.json` is a worked
+example. The other test ships exercise features and are not tuned.
 
 ## Fittings
 

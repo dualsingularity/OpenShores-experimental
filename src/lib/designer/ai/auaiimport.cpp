@@ -474,13 +474,15 @@ namespace
 		if(station == "engineer")
 		{
 			// The engineer position is what gives a starship its FTL drive.
-			if(obj.value("ftl").toString("warp1") != "warp1")
+			// As in the designer, a spacecraft that is not a starship takes an engineer with no drive: "ftl": "none".
+			const QString ftl = obj.value("ftl").toString("warp1");
+			if(ftl != "warp1" && ftl != "none")
 			{
-				error = "has an unknown \"ftl\" drive; only warp1 is supported";
+				error = "has an unknown \"ftl\" drive; use warp1, or none on a spacecraft that is not a starship";
 				return false;
 			}
 			AuScConsoleEngineer console;
-			console.SetModule(CID_Warp1FTLDriveModule);
+			console.SetModule(ftl == "none" ? CID_Invalid : CID_Warp1FTLDriveModule);
 			return AddConsole(console, obj, at, look, parts, error);
 		}
 		// Emit points, patients and pads are set on the console after it is in place: placing it moves any it already has.

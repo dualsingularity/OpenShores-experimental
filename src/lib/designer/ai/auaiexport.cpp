@@ -4,9 +4,12 @@
 #include "auscdesign.h"
 #include "auscface.h"
 #include "auscparts.h"
+#include "auscreport.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
+#include <cmath>
 
 namespace
 {
@@ -54,6 +57,56 @@ namespace
 		out["vertices"] = vertices;
 		out["faces"] = faceArray;
 	}
+
+	double Rounded(double v, double steps)
+	{
+		return std::floor(v * steps + 0.5) / steps;
+	}
+
+	// The designer's own figures for the design, so volumes can be checked and adjusted.
+	QJsonObject Performance(const AuScDesign& design)
+	{
+		AuScReport report;
+		design.ReportDesign(report);
+		QJsonObject out;
+		out["massKg"] = Rounded(report.MassKg(), 1);
+		out["accelerationMetersPerSec2"] = Rounded(report.ManeuverAcceleration() / FeetPerMeter(), 10);
+		out["verticalAccelerationMetersPerSec2"] = Rounded(report.ManeuverAccelerationVertical() / FeetPerMeter(), 10);
+		out["powerIdleTerawatts"] = Rounded(report.IdlePowerNoShields(), 10000);
+		out["powerIdleShieldsUpTerawatts"] = Rounded(report.IdlePowerWithShields(), 10000);
+		out["powerOutputTerawatts"] = Rounded(report.FuelBurnRate() * AuScReport::PowerPerFuel(), 100);
+		out["capacitorTerajoules"] = Rounded(report.CapacitorMax(), 100);
+		const double burn = report.IdlePowerNoShields() * 86400 / AuScReport::PowerPerFuel() + report.ManeuverFuelRate() * 86400;
+		if(burn > 0)
+			out["fuelDaysIdle"] = Rounded(report.FuelCapacity() / burn, 10);
+		if(design.HullVolume())
+			out["frameworkPercent"] = Rounded(100.0 * design.SkeletonVolume() / design.HullVolume(), 10);
+		QJsonArray drives;
+		for(AuScReportSysVolHash::const_iterator fi = report.FTLDrives().cbegin(); fi != report.FTLDrives().cend(); ++fi)
+		{
+			QJsonObject d;
+			d["part"] = int(fi.key());
+			d["volume"] = double((*fi).Volume());
+			d["volumeToEngage"] = std::ceil(report.FTLDriveUnitsToEngageCuFt() / CubicFeetPerCubicMeter());
+			d["terajoulesToEngage"] = Rounded(report.PowerNeededToEngageFTLDrive(fi.key(), 0), 100);
+			drives.append(d);
+		}
+		if(!drives.isEmpty())
+			out["ftlDrives"] = drives;
+		// The designer's errors and warnings, without their markup.
+		QStringList messages;
+		report.OkToManufacture(messages, &design);
+		QJsonArray problems;
+		const QRegularExpression markup("<[^>]*>");
+		foreach(QString message, messages)
+		{
+			message.remove(markup);
+			if(message.startsWith("Error") || message.startsWith("Warning"))
+				problems.append(message);
+		}
+		out["designerProblems"] = problems;
+		return out;
+	}
 }
 
 QByteArray AuAiExport::ToJson(const AuScDesign& design, const AuId& viewerId)
@@ -82,6 +135,7 @@ QByteArray AuAiExport::ToJson(const AuScDesign& design, const AuId& viewerId)
 	volumes["shield"] = double(design.ShieldVolume());
 	volumes["skeleton"] = double(design.SkeletonVolume());
 	root["volumes"] = volumes;
+	root["performance"] = Performance(design);
 
 	QJsonArray parts;
 	const AuScParts& all = design.Parts();
