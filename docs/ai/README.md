@@ -67,3 +67,6 @@ See `examples/simple-hull.json`, and `examples/cockpit.json` for a hull with a r
 See `build-notes.md` for barriers and other extras a particular ship may need.
 
 See `station-placement.md` before placing stations: it records which rooms they usually belong in.
+
+When writing import files, round coordinates to 4 decimals (0.0001 ft). The importer and exporter do not round, so
+existing geometry is not shifted.
