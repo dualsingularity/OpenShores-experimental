@@ -72,6 +72,9 @@
   them. At about 1,650 cubic meters, FTL 390 and capacitor 460 work. See `examples/starship.json`.
 * Hulls should look like craft, not boxes, unless the user wants otherwise: taper the nose, shape the engine section,
   add wings or fins as extra `hull` parts. Keep walls flat and upright where doors and windows pass through.
+* Cockpits: put the bridge where the hull has flat, upright faces for windows, such as a stepped front above a lower
+  nose, and keep anything outside below the window sill. Preview starts at the helm, so players begin on the bridge.
+  See `examples/bridge-ship.json`: a bridge with front and side windows, joined to the other rooms by a hallway.
 * A ship with no helm starts preview at the design origin, as in `main`, which may leave the player below the floor.
 * `texture` is a palette slot, 0 to 14. Textures repeat every 8 ft, upright on walls and aligned front to back on floors and ceilings. After doors and windows are cut, the importer maps
   every visible face again, so cut pieces and linings are not smeared; linings use slot 0. Window panes get a plain
