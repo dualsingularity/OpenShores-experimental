@@ -45,7 +45,9 @@
   chair. `station` is `helm`, `navigator` or `command`. `at` is the swivel point on the floor (the room void's bottom).
   `look` is level, default front; a helm must face front. The footprint, about 3.3 ft wide, 2 ft behind `at` and 3.6 ft
   ahead of it, must fit inside a room void listed earlier. See `examples/helm.json`.
-* Desk stations (a screen built into a desk) are not imported yet: they need a desk mesh with the screen aligned to it.
+* `deskStation`: same fields as `console`. Makes a screen laid on a sloped desk (4 ft wide, 3 ft high) with a stool.
+  `at` is the stool, on the floor; the desk's back is 3.2 ft ahead of it. See `examples/desk-station.json`.
+  Mesh and hull faces may also take `"paint": "#rrggbb"`.
 * A ship with no helm starts preview at the design origin, as in `main`, which may leave the player below the floor.
 * `texture` is a palette slot, 0 to 14. Textures repeat every 8 ft, upright on walls and aligned front to back on floors and ceilings. After doors and windows are cut, the importer maps
   every visible face again, so cut pieces and linings are not smeared; linings use slot 0. Window panes get a plain

@@ -53,6 +53,7 @@ corridor, and the sensor panel in a forward "Gravity Well". It also has transpor
 
 ## What the importer can do today
 
-Swivel consoles for `helm`, `navigator` and `command`. It checks that the console stands on a room floor, inside the
+Swivel consoles and desk stations (`deskStation`, which brings its own desk and stool) for `helm`, `navigator` and
+`command`. It checks that the console stands on a room floor, inside the
 room, without overlapping another console, and that a helm faces forward. It does **not** check that the room is
-sensible, or for clearance from doors or furniture. Desk stations are not imported yet.
+sensible, or for clearance from doors or furniture.

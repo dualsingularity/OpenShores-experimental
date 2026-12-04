@@ -20,6 +20,7 @@
 // jig cut through both walls with the designer's own jig cut. "through" is the axis the box passes along.
 // "console" is {"type":"console", "station":"helm"|"navigator"|"command", "at":[x,y,z], "look":[x,y,0]}: a swivel
 // console with its chair, standing on the floor at "at", facing "look" (default front; a helm must face front).
+// "deskStation" takes the same fields and makes a screen on a matching desk with a stool; "at" is the stool, on the floor.
 // Coordinates are design coordinates in feet (+x left, +y front, +z up). Faces are flat, convex triangles or quads.
 #include "auaiimport.h"
 //
@@ -520,6 +521,7 @@ namespace
 	{
 		QVector<int> v;
 		int texture;
+		QColor paint;			// Optional "paint": "#aarrggbb".
 	};
 
 	bool ReadShape(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, RoomRefs& hulls, QString& error)
@@ -581,6 +583,15 @@ namespace
 			{
 				error = where + "has a texture slot outside 0 to 14";
 				return false;
+			}
+			if(f.contains("paint"))
+			{
+				face.paint = QColor(f.value("paint").toString());
+				if(!face.paint.isValid())
+				{
+					error = where + "has a bad \"paint\" color; use \"#rrggbb\"";
+					return false;
+				}
 			}
 			for(int k=0; k<loop.size(); k++)
 			{
@@ -703,6 +714,8 @@ namespace
 				face->SetOpacity(VoidOpacity);	// Players never see voids, so they get no texture.
 			else
 				face->TextureUnwrap(quint8(faces[i].texture), TextureSize, false, 0, AuMatrix4x4());
+			if(type != "roomVoid" && faces[i].paint.isValid())
+				face->SetPaint(faces[i].paint);
 			list.AddFace(*face);
 			delete face;
 		}
@@ -750,11 +763,171 @@ namespace
 		return AddPart(mesh, obj, parts, error);
 	}
 
+	// A desk station: a screen and operator position, with a desk shaped to carry the screen and a stool. The shapes
+	// and offsets were measured from a desk station built by hand in the designer.
+	bool ReadDeskStation(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, RoomRefs& hulls, QString& error)
+	{
+		AuPoint at;
+		if(!ReadPoint(obj.value("at"), at))
+		{
+			error = QString("needs \"at\", three numbers within +/-%1").arg(MaxCoordinate);
+			return false;
+		}
+		AuPoint look(0, 1, 0);
+		if(obj.contains("look") && (!ReadPoint(obj.value("look"), look) || std::fabs(look.z) > MinEdge
+				|| Length(look) < MinEdge))
+		{
+			error = "needs \"look\" to be a level direction, such as [0,1,0]";
+			return false;
+		}
+		const double len = Length(look);
+		look = AuPoint(look.x / len, look.y / len, 0);
+
+		const QString station = obj.value("station").toString();
+		AuScStationHelm helm;
+		AuScStationNavigator navigator;
+		AuScStationCommand command;
+		AuScStation* part = 0;
+		if(station == "helm")
+			part = &helm;
+		else if(station == "navigator")
+			part = &navigator;
+		else if(station == "command")
+			part = &command;
+		else
+		{
+			error = "needs \"station\": helm, navigator or command";
+			return false;
+		}
+		if(part == &helm && look.y < 1 - MinEdge)
+		{
+			error = "is a helm, which must face forward: \"look\": [0,1,0]";
+			return false;
+		}
+
+		const AuPoint up(0, 0, 1);
+		const AuPoint across = Cross(up, AuPoint(-look.x, -look.y, 0));
+		const double reach = 3.2;			// From the operator to the back of the desk.
+		const double deskHalf = 2, stoolHalf = 0.3, stoolHeight = 1.567;
+		const double overhang = 0.12;		// The lip at the top back of the desk.
+		const double screenHalf = 1.7;
+		const double screenLow[2] = { 1.495, 1.713 }, screenHigh[2] = { 0.112, 3.004 };	// {depth, height}
+
+		// A point "side" across, "depth" from the back of the desk toward the operator, "height" above the floor.
+		auto local = [&](double side, double depth, double height)
+		{
+			const double ahead = reach - depth;
+			return AuPoint(at.x + across.x * side + look.x * ahead, at.y + across.y * side + look.y * ahead, at.z + height);
+		};
+
+		// If the file has rooms, the whole station has to stand on the floor of one.
+		AuPoint lo = local(-deskHalf, -overhang, 0), hi = lo;
+		const AuPoint footprint[] = { local(deskHalf, -overhang, 0), local(-deskHalf, reach + stoolHalf, 0),
+				local(deskHalf, reach + stoolHalf, 0) };
+		for(int i=0; i<3; i++)
+		{
+			lo.x = std::min(lo.x, footprint[i].x);
+			lo.y = std::min(lo.y, footprint[i].y);
+			hi.x = std::max(hi.x, footprint[i].x);
+			hi.y = std::max(hi.y, footprint[i].y);
+		}
+		bool anyVoid = false, onFloor = false;
+		for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
+		{
+			AuPoint min, max;
+			if(((*pi)->IsConsole() || dynamic_cast<const AuScStation*>(*pi)) && (*pi)->ModelExtents(min, max)
+					&& min.z > at.z - 1 && min.z < at.z + 5
+					&& lo.x < max.x - MinEdge && hi.x > min.x + MinEdge
+					&& lo.y < max.y - MinEdge && hi.y > min.y + MinEdge)
+			{
+				error = "overlaps another station or console";
+				return false;
+			}
+			if(!(*pi)->IsRoomVoid() || (*pi)->AssociatedPartId() || !(*pi)->ModelExtents(min, max))
+				continue;
+			anyVoid = true;
+			onFloor = onFloor || (lo.x > min.x - MinEdge && hi.x < max.x + MinEdge
+					&& lo.y > min.y - MinEdge && hi.y < max.y + MinEdge && std::fabs(at.z - min.z) < MinEdge * 2);
+		}
+		if(anyVoid && !onFloor)
+		{
+			error = QString("must stand on the floor of a room void listed before it: \"at\" z at the void's bottom, "
+					"and the desk and stool, %1 x %2 ft, inside the room").arg(hi.x - lo.x, 0, 'f', 1).arg(hi.y - lo.y, 0, 'f', 1);
+			return false;
+		}
+
+		// Extrudes pieces of an outline across the desk into one closed mesh.
+		auto prism = [&](double halfWidth, const QVector<QPointF>& outline, const QVector<QVector<int> >& caps,
+				const char* paint)
+		{
+			QJsonArray vertices, faces;
+			const int n = outline.size();
+			for(int end=0; end<2; end++)
+				foreach(const QPointF& p, outline)
+				{
+					const AuPoint v = local(end ? halfWidth : -halfWidth, p.x(), p.y());
+					vertices.append(QJsonArray({ double(v.x), double(v.y), double(v.z) }));
+				}
+			auto add = [&](const QVector<int>& loop)
+			{
+				QJsonArray v;
+				foreach(int i, loop)
+					v.append(i);
+				QJsonObject f;
+				f["v"] = v;
+				f["paint"] = paint;
+				faces.append(f);
+			};
+			foreach(const QVector<int>& cap, caps)
+			{
+				QVector<int> near, far;
+				foreach(int i, cap)
+				{
+					near.prepend(i);
+					far.append(i + n);
+				}
+				add(near);
+				add(far);
+			}
+			for(int i=0; i<n; i++)
+				add({ i, (i+1) % n, (i+1) % n + n, i + n });
+			QJsonObject mesh;
+			mesh["type"] = "mesh";
+			mesh["group"] = obj.value("group");
+			mesh["vertices"] = vertices;
+			mesh["faces"] = faces;
+			return ReadShape(mesh, parts, rooms, hulls, error);
+		};
+
+		// Desk side view as (depth, height): up the front, over the sloped top, down the back.
+		if(!prism(deskHalf, { {0, 0}, {0.8, 0}, {0.8, 2.069}, {1.38, 1.528}, {1.5, 1.6}, {0, 3}, {-overhang, 2.928},
+				{0, 2.816} }, { {0, 1, 2, 7}, {5, 6, 7}, {5, 7, 2}, {5, 2, 3, 4} }, "#969ba5"))
+			return false;
+		if(!prism(stoolHalf, { {reach - stoolHalf, 0}, {reach + stoolHalf, 0}, {reach + stoolHalf, stoolHeight},
+				{reach - stoolHalf, stoolHeight} }, { {0, 1, 2, 3} }, "#d9b62b"))
+			return false;
+
+		// The screen lies just above the sloped top.
+		const AuPoint low = local(0, screenLow[0], screenLow[1]), high = local(0, screenHigh[0], screenHigh[1]);
+		AuPoint slope = Sub(high, low);
+		const double halfLength = Length(slope) / 2;
+		slope = AuPoint(slope.x / (halfLength*2), slope.y / (halfLength*2), slope.z / (halfLength*2));
+		const AuPoint center((low.x + high.x) / 2, (low.y + high.y) / 2, (low.z + high.z) / 2);
+		const AuPoint corner1 = local(-screenHalf, screenLow[0], screenLow[1]);
+		const AuPoint corner2 = local(screenHalf, screenHigh[0], screenHigh[1]);
+		const AuMatrix4x4 screenPlane(center, across, slope);
+		const AuPoint seat(at.x, at.y, at.z + AuStation::SeatHeight());
+		part->MakeStation(AuScStation::Operator_Sit, seat, seat, corner1, corner2, screenPlane);
+		return AddPart(*part, obj, parts, error);
+	}
+
 	bool ReadPart(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, RoomRefs& hulls, QString& error)
 	{
 		const QString type = obj.value("type").toString();
 		if(type == "walkPath")
 			return ReadWalkPath(obj, parts, error);
+		if(type == "deskStation")
+			return ReadDeskStation(obj, parts, rooms, hulls, error);
 		if(type == "console")
 			return ReadConsole(obj, parts, error);
 		if(type == "hull" || type == "roomVoid" || type == "mesh" || type == "room")
@@ -763,7 +936,7 @@ namespace
 			return ReadDoor(obj, parts, rooms, hulls, type == "hullDoor", error);
 		if(type == "window")
 			return ReadWindow(obj, parts, rooms, hulls, error);
-		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor, window, console or walkPath";
+		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor, window, console, deskStation or walkPath";
 		return false;
 	}
 }
