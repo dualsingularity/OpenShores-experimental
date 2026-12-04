@@ -109,7 +109,7 @@ use `removeOpening` instead.
 * The part goes, with everything linked to it (a door's voids and walk path, a hull door's hull void). Do not list those.
 * Linings are removed and each hole is covered by a new face with the paint and texture of the wall beside it, the
   texture carried straight across. Seams may show as extra edges in the designer.
-* Only rectangular openings square to the axes, in flat walls, can be filled. Slanted canopy windows, four-cornered
+* Only rectangular openings square to the axes, in flat walls, can be filled. Slanted canopy windows and four-cornered
   `outline` windows that are not rectangles are refused; for those, rebuild the walls (see below). Turbolift doors are
   removed with `removeStop` instead.
 * Where two panes share one opening between two rooms, remove both in the same file.
