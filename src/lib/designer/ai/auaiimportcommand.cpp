@@ -1,6 +1,7 @@
 // AI assistance: the "Import AI Changes" designer command.
 #include "auaiimportcommand.h"
 //
+#include "auaidesigner.h"
 #include "auaiedit.h"
 #include "auaiimport.h"
 #include "auapp.h"
@@ -232,7 +233,7 @@ void AuAiExport::RunImportCommand(AuDesignerView* view)
 
 	// One call, so that one Undo reverses all the part changes. Undo does not cover design properties.
 	if(changing)
-		auApp->DesignerAiChanges(edit.changed, edit.deleted, parts);
+		AuAiDesigner::Apply(edit.changed, edit.deleted, parts);
 	else
 		auApp->DesignerAddParts(parts);
 

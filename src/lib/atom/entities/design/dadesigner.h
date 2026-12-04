@@ -257,6 +257,7 @@ inline QDataStream& operator>>(QDataStream& in, AuDesignUndoRedoList& o)
 
 class AUATOM_DLL DaDesigner : public DaDesignBase  
 {
+	friend class AuAiDesigner;		// AI assistance, in designer/ai: applies changes as one undo step.
 private:
 	mutable bool						m_DesignModified;		// true if design has been modified
 	bool								m_ViewOnly;				// true to prohibit copy to clipboard and save.
@@ -334,9 +335,6 @@ public:
 	void AddPartObjects(const AuId& archId, quint16 partId, const AuScParts& partObjects);
 
 	void AddParts(const AuId& archId, const AuScParts& parts);
-
-	// Swaps in new versions of the parts in "changed" (by id), deletes "deleted" and adds "added", as one undo step.
-	void ApplyAiChanges(const AuId& archId, const AuScParts& changed, const QList<quint16>& deleted, const AuScParts& added);
 
 	void AddPartState(const AuId& archId, quint16 partId, quint8 state);
 

@@ -6,6 +6,8 @@
 * **File → Import AI Changes** (offline designer only) adds new parts, and repaints, moves or deletes existing ones.
   One Undo reverses all the part changes of an import. Read `editing.md` before writing changes.
 
+Changes to original OpenShores files are listed in `core-edits.md`.
+
 ## Import format, version 1
 
 ```json

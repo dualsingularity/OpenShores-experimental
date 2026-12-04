@@ -49,6 +49,7 @@ class QKeyEvent;
 class AUCLIENT_DLL AuApp : public QApplication
 {
 	Q_OBJECT;
+	friend class AuAiDesigner;		// AI assistance, in designer/ai: reaches the offline designer.
 public:
 	enum RUNSTATE
 	{
@@ -282,9 +283,6 @@ public:
 
 	// Adds 'parts' to the design.
 	void DesignerAddParts(const AuScParts& parts);
-
-	// Applies the changes of an AI import file as one undoable step. Single user (offline designer) only.
-	void DesignerAiChanges(const AuScParts& changed, const QList<quint16>& deleted, const AuScParts& added);
 
 	void DesignerAssociateParts(const AuScSelection& partIds);
 

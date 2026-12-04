@@ -252,8 +252,6 @@ public:	// Methods
 
 	void DesignerAddParts(const AuScParts& parts);
 
-	void DesignerAiChanges(const AuScParts& changed, const QList<quint16>& deleted, const AuScParts& added);
-
 	// 'isArchitect' is true if the person's account is an architect.
 	void DesignerArchitectDeleteBd(bool isArchitect, quint32 designId);
 

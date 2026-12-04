@@ -28,7 +28,7 @@ namespace AuAiEdit
 	bool Read(const QByteArray& json, const AuScDesign& design, const AuId& viewerId, Edit& edit, QString& error);
 
 	// Makes the changes on a private copy of a design, to see the result. The designer itself uses
-	// DaDesigner::ApplyAiChanges, which can be undone.
+	// AuAiDesigner::Apply, which can be undone.
 	void Apply(const Edit& edit, AuScDesign& design);
 }
 
