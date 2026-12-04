@@ -98,6 +98,31 @@ See `examples/simple-hull.json`, and `examples/cockpit.json` for a hull with a r
 
 See `build-notes.md` for cautions and finishing details a particular ship may need.
 
+## Flight operations
+
+Footprints are width x length along `look`. Every spot and launch pad must lie wholly inside one room void, and
+parking spots, vehicle spots and launch pads must not overlap.
+
+* `{"type": "parkingSpot", "vehicles": "space", "at": [x,y,z], "look": [0,1,0]}`: `at` is the middle, on the floor.
+  space 39 x 56 ft, rocket 33 x 33 ft, ground 20 x 39 ft, water 39 x 79 ft. Rockets can also use space spots. The
+  designer's spacecraft parking spot is not imported: it is about 238 ft square, and the code that uses it is for
+  buildings.
+* `{"type": "vehicleSpot", "vehicle": "Space Fighter F1", ...}`: about 5.4 ft square, for one kind of vehicle.
+* `{"type": "itemSpot", "item": "Bread", "switch": "none", ...}`: about 2.2 ft square; `switch` none, on or off.
+  Names are those in the designer's spot list.
+* `{"type": "launcher", "at": [x,y,z], "look": [1,0,0], "exit": [x,y,z]}`: a 39 x 56 ft pad and the point outside
+  the ship that vehicles are thrown to. A `hullDoor` that the straight line from the pad to `exit` passes through
+  becomes its launch tube door, which opens for a launch. When closed it must block that line, so put `exit` high
+  enough that the line clears the 0.2 ft door sill.
+* `{"type": "landingSystem", "at": [x,y,z], "look": [0,-1,0]}`: a recovery runway. `at` is its terminating end,
+  usually inside the hangar, and it runs 1640 ft (500 m) toward `look`, 66 ft wide, well outside a small ship.
+* `{"type": "landingGear", "boxes": [{"min", "max", "paint"}], "pivot": [x,y,z], "axis": [1,0,0], "fold": -90,
+  "steps": 4}`: one leg made of boxes, drawn extended. It swings `fold` degrees about the hinge to retract, with
+  `steps` (0 to 9) shapes in between. The retracted shape is empty unless `"showRetracted": true`. Make one entry
+  per leg. The extended legs set how high the ship sits.
+
+See `examples/stage3-hangar-ship.json`.
+
 ## Examples
 
 | File in `examples/` | Shows |
@@ -110,12 +135,12 @@ See `build-notes.md` for cautions and finishing details a particular ship may ne
 | `systems-ship`, `crew-ship`, `turret-ship` | Sensors and shields; berths; a turret |
 | `finished-ship`, `textured-ship` | Paint, lamps, decals, contrails; textures |
 | `stage1-stations-ship` | Weapon, medic, transporter and power relay stations, troop posts, pod bay |
+| `stage3-hangar-ship` | Parking spots, vehicle and item spots, launcher and launch tube door, recovery runway, landing gear |
 | `stage2-lift-only-ship`, `stage2-stairs-only-ship`, `stage2-ladder-only-ship`, `stage2-decks-ship` | Moving between decks, hatches, barriers, hull voids |
 
 ## Not imported yet
 
-Flight operations (landing gear, vehicle and item parking spots, space vehicle launcher and tube, landing system) and
-fittings (alert, life support, mission and world map panels, remote camera, game table, berth name plate, custom
+Fittings (alert, life support, mission and world map panels, remote camera, game table, berth name plate, custom
 decals). The importer only adds parts; it cannot yet replace, delete or repaint existing ones. Building parts,
 environment voids, editing aids and the designer station are left out.
 

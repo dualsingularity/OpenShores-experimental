@@ -30,12 +30,14 @@
 // Coordinates are design coordinates in feet (+x left, +y front, +z up). Faces are flat, convex triangles or quads.
 #include "auaiimport.h"
 //
+#include "auglobal.h"
 #include "auscdesign.h"
 #include "auscface.h"
 #include "auscparts.h"
 #include "auscreporthelpers.h"
 #include "audesign.h"
 #include "augleffects.h"
+#include "davehicle.h"
 #include <algorithm>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -2841,6 +2843,254 @@ namespace
 		return true;
 	}
 
+	bool IsParking(const AuScPart& part)
+	{
+		const AuScPart::PART_TYPE type = part.Type();
+		return type == AuScPart::Part_GroundVehicleParkingSpot || type == AuScPart::Part_SpaceVehicleParkingSpot
+				|| type == AuScPart::Part_WaterVehicleParkingSpot || type == AuScPart::Part_RocketParkingSpot
+				|| type == AuScPart::Part_VehicleSpot || type == AuScPart::Part_SpaceVehicleLauncher;
+	}
+
+	// A parking spot, vehicle spot or item spot lies flat on the floor of a room, facing "look".
+	bool PlaceSpot(AuScIcon& spot, const QJsonObject& obj, AuScParts& parts, bool vehicle, QString& error)
+	{
+		AuPoint at, look;
+		if(!ReadPlacement(obj, at, look, error))
+			return false;
+		if(vehicle)
+		{
+			// Parked vehicles must not share floor.
+			spot.MakeIcon(at, float(std::atan2(-look.x, look.y)), AuMatrix4x4());
+			AuPoint lo, hi;
+			FaceExtents(spot, lo, hi);
+			for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
+			{
+				AuPoint min, max;
+				if(IsParking(**pi) && FaceExtents(**pi, min, max) && lo.x < max.x - MinEdge && hi.x > min.x + MinEdge
+						&& lo.y < max.y - MinEdge && hi.y > min.y + MinEdge && std::fabs(lo.z - min.z) < 1)
+				{
+					error = "overlaps another parking spot or launch pad";
+					return false;
+				}
+			}
+		}
+		return AddMarker(spot, obj, at, look, parts, error);
+	}
+
+	bool ReadParkingSpot(const QJsonObject& obj, AuScParts& parts, QString& error)
+	{
+		const QString kind = obj.value("vehicles").toString();
+		AuScSpaceVehicleParkingSpot space;
+		AuScRocketParkingSpot rocket;
+		AuScGroundVehicleParkingSpot ground;
+		AuScWaterVehicleParkingSpot water;
+		if(kind == "space")
+			return PlaceSpot(space, obj, parts, true, error);
+		if(kind == "rocket")
+			return PlaceSpot(rocket, obj, parts, true, error);
+		if(kind == "ground")
+			return PlaceSpot(ground, obj, parts, true, error);
+		if(kind == "water")
+			return PlaceSpot(water, obj, parts, true, error);
+		error = "needs \"vehicles\": space, rocket, ground or water";
+		return false;
+	}
+
+	// The same choices as the designer's spot dialog.
+	COMMODITYID FindCommodity(const QString& name, bool vehicle)
+	{
+		for(DbCommodityArray::const_iterator ci = g_Au.m_CommodityArray.cbegin(); ci != g_Au.m_CommodityArray.cend(); ci++)
+		{
+			const COMMODITYID cid = (COMMODITYID)(*ci).m_id;
+			if(cid <= CID_Invalid || QString((*ci).m_name).compare(name, Qt::CaseInsensitive))
+				continue;
+			if(vehicle ? DbCommodity::IsVehicle(cid) && DaVehicle::ParkingSpotType(cid) != SPOT_Invalid
+					: !DbCommodity::IsVehicle(cid) && cid != CID_Money && !DbCommodity::IsPatent(cid))
+				return cid;
+		}
+		return CID_Invalid;
+	}
+
+	bool ReadSpot(const QJsonObject& obj, AuScParts& parts, bool vehicle, QString& error)
+	{
+		const char* key = vehicle ? "vehicle" : "item";
+		const COMMODITYID cid = FindCommodity(obj.value(key).toString(), vehicle);
+		if(cid == CID_Invalid)
+		{
+			error = QString("needs \"%1\" to name %2 as the designer's spot list does").arg(key)
+					.arg(vehicle ? "a vehicle" : "an item");
+			return false;
+		}
+		AuPoint at, look;
+		if(!ReadPlacement(obj, at, look, error))
+			return false;
+		const double rot = std::atan2(-look.x, look.y);
+		if(vehicle)
+		{
+			AuScVehicleSpot spot;
+			spot.SetCommodity(cid);
+			spot.SetRotation(rot);
+			return PlaceSpot(spot, obj, parts, true, error);
+		}
+		const QString sw = obj.value("switch").toString("none");
+		if(sw != "none" && sw != "on" && sw != "off")
+		{
+			error = "needs \"switch\" to be none, on or off";
+			return false;
+		}
+		AuScItemSpot spot;
+		spot.SetCommodity(cid);
+		spot.SetRotation(rot);
+		spot.SetSwitch(sw == "on" ? AuScItemSpot::Switch_On : sw == "off" ? AuScItemSpot::Switch_Off
+				: AuScItemSpot::Switch_None);
+		return PlaceSpot(spot, obj, parts, false, error);
+	}
+
+	// A launch pad and the point outside the ship that the launcher throws vehicles to.
+	bool ReadLauncher(const QJsonObject& obj, AuScParts& parts, QString& error)
+	{
+		AuPoint exit;
+		if(!ReadPoint(obj.value("exit"), exit))
+		{
+			error = "needs \"exit\", the point outside the hull that vehicles are launched to";
+			return false;
+		}
+		AuPoint at;
+		if(ReadPoint(obj.value("at"), at) && Length(Sub(exit, at)) < 20)
+		{
+			error = "needs \"exit\" well away from \"at\"";
+			return false;
+		}
+		AuScSpaceVehicleLauncher launcher;
+		QSet<quint16> before;
+		for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
+			before.insert(pi.key());
+		if(!PlaceSpot(launcher, obj, parts, true, error))
+			return false;
+		// Set the exit once the pad is placed, as the designer's command does: placing the pad would move it.
+		for(AuScParts::iterator pi = parts.begin(); pi != parts.end(); ++pi)
+			if(!before.contains(pi.key()))
+				static_cast<AuScSpaceVehicleLauncher*>(*pi)->SetExitLoc(exit);
+		return true;
+	}
+
+	// A recovery runway. "at" is its terminating end inside the ship, and it runs 500 m from there toward "look".
+	bool ReadLandingSystem(const QJsonObject& obj, AuScParts& parts, QString& error)
+	{
+		AuPoint at, look;
+		if(!ReadPlacement(obj, at, look, error))
+			return false;
+		AuScSpaceVehicleLandingSystem system;
+		system.MakeIcon(at, float(std::atan2(-look.x, look.y)), AuMatrix4x4());
+		return AddPart(system, obj, parts, error);
+	}
+
+	// Rotates 'p' about the line through 'pivot' along the unit vector 'axis'.
+	AuPoint Swing(const AuPoint& p, const AuPoint& pivot, const AuPoint& axis, double angle)
+	{
+		const AuPoint v = Sub(p, pivot);
+		const double c = std::cos(angle), s = std::sin(angle);
+		const double along = (axis.x * v.x + axis.y * v.y + axis.z * v.z) * (1 - c);
+		return AuPoint(pivot.x + v.x * c + (axis.y * v.z - axis.z * v.y) * s + axis.x * along,
+				pivot.y + v.y * c + (axis.z * v.x - axis.x * v.z) * s + axis.y * along,
+				pivot.z + v.z * c + (axis.x * v.y - axis.y * v.x) * s + axis.z * along);
+	}
+
+	// One landing gear leg made of boxes, which swings about a hinge as it retracts.
+	bool ReadLandingGear(const QJsonObject& obj, AuScParts& parts, QString& error)
+	{
+		const QJsonArray boxes = obj.value("boxes").toArray();
+		AuPoint pivot, axis;
+		const double fold = obj.value("fold").toDouble(90);
+		const int steps = obj.value("steps").toInt(3);
+		if(boxes.isEmpty() || boxes.size() > 16 || !ReadPoint(obj.value("pivot"), pivot)
+				|| !ReadPoint(obj.value("axis"), axis) || Length(axis) < MinEdge)
+		{
+			error = "needs 1 to 16 \"boxes\", and a hinge given by \"pivot\" and \"axis\"";
+			return false;
+		}
+		if(std::fabs(fold) > 180 || steps < 0 || steps > 9)
+		{
+			error = "needs \"fold\" within 180 degrees and \"steps\" from 0 to 9";
+			return false;
+		}
+		const double len = Length(axis);
+		axis = AuPoint(axis.x / len, axis.y / len, axis.z / len);
+		const bool stowed = obj.value("showRetracted").toBool(false);
+
+		// The faces of the leg swung through 'part' of the way to retracted.
+		auto leg = [&](double part, AuScFaceList& out)
+		{
+			foreach(const QJsonValue& value, boxes)
+			{
+				const QJsonObject box = value.toObject();
+				AuPoint lo, hi;
+				const QColor paint(box.value("paint").toString("#5a6068"));
+				if(!ReadPoint(box.value("min"), lo) || !ReadPoint(box.value("max"), hi) || hi.x - lo.x < MinEdge
+						|| hi.y - lo.y < MinEdge || hi.z - lo.z < MinEdge || !paint.isValid())
+				{
+					error = "needs each of its \"boxes\" to have \"min\", \"max\" and optionally \"paint\"";
+					return false;
+				}
+				QJsonArray vertices, faces;
+				for(int v=0; v<8; v++)
+				{
+					const AuPoint q = Swing(AuPoint(v & 1 ? hi.x : lo.x, v & 2 ? hi.y : lo.y, v & 4 ? hi.z : lo.z), pivot,
+							axis, part * fold * PI / 180);
+					vertices.append(QJsonArray() << q.x << q.y << q.z);
+				}
+				const int corners[6][4] = {{1,3,2,0}, {6,7,5,4}, {4,5,1,0}, {3,7,6,2}, {2,6,4,0}, {5,7,3,1}};
+				for(int f=0; f<6; f++)
+				{
+					QJsonObject face;
+					face.insert("v", QJsonArray() << corners[f][0] << corners[f][1] << corners[f][2] << corners[f][3]);
+					faces.append(face);
+				}
+				QJsonObject shape;
+				shape.insert("vertices", vertices);
+				shape.insert("faces", faces);
+				AuScFaceList made;
+				if(!ReadSolidFaces(shape, "hull", made, error))
+					return false;
+				AuScLandingGear painted;
+				painted.AddFaces(made);
+				AuScFaceList own;
+				painted.Faces(own);
+				for(AuScFaceList::iterator fi = own.begin(); fi != own.end(); ++fi)
+					(*fi)->SetPaint(paint);
+				out.AddFaces(own);
+			}
+			return true;
+		};
+
+		AuScLandingGear gear;
+		AuScFaceList down;
+		if(!leg(0, down))
+			return false;
+		gear.AddFaces(down);
+		// In between shapes make the leg visibly swing. The designer's steps are tenths of the way to retracted.
+		for(int i=1; i<=steps; i++)
+		{
+			const int tenth = qRound(10.0 * i / (steps + 1));
+			AuScFaceList part;
+			if(tenth < 1 || tenth > 9 || !gear.AddState(quint8(tenth)))
+				continue;
+			if(!leg(tenth / 10.0, part))
+				return false;
+			gear.AddFaces(part);
+		}
+		gear.AddState(AuScLandingGear::Retracted);
+		if(stowed)
+		{
+			AuScFaceList up;
+			if(!leg(1, up))
+				return false;
+			gear.AddFaces(up);
+		}
+		gear.SetState(AuScLandingGear::Extended);
+		return AddPart(gear, obj, parts, error);
+	}
+
 	bool ReadPart(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, RoomRefs& hulls, QString& error)
 	{
 		const QString type = obj.value("type").toString();
@@ -2886,9 +3136,19 @@ namespace
 			return ReadStairs(obj, parts, rooms, hulls, error);
 		if(type == "barrier")
 			return ReadBarrier(obj, parts, error);
+		if(type == "parkingSpot")
+			return ReadParkingSpot(obj, parts, error);
+		if(type == "vehicleSpot" || type == "itemSpot")
+			return ReadSpot(obj, parts, type == "vehicleSpot", error);
+		if(type == "launcher")
+			return ReadLauncher(obj, parts, error);
+		if(type == "landingSystem")
+			return ReadLandingSystem(obj, parts, error);
+		if(type == "landingGear")
+			return ReadLandingGear(obj, parts, error);
 		if(type == "hullVoid")
 			return ReadHullVoid(obj, parts, error);
-		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor, window, console, deskStation, station, panel, berth, troopPost, podBay, turret, decal, lens, light, contrail, walkPath, hatch, turboLift, ladder, stairs, barrier or hullVoid";
+		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor, window, console, deskStation, station, panel, berth, troopPost, podBay, turret, decal, lens, light, contrail, walkPath, hatch, turboLift, ladder, stairs, barrier, hullVoid, parkingSpot, vehicleSpot, itemSpot, launcher, landingSystem or landingGear";
 		return false;
 	}
 }
