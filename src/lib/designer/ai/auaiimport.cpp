@@ -696,14 +696,21 @@ namespace
 	// were cut, so that all the pieces left of a face share one mapping.
 	struct LongWrap
 	{
-		AuPoint normal, lo, hi;
+		AuPoint normal, point, lo, hi;
 		AuMatrix4x4 plane;
+		bool room;
+		bool between;							// Has a second fore-and-aft edge, so whole rows can be fitted.
+		AuPoint from, along, to, toAlong;		// The lower and upper edges.
+		double rows;							// Texture repeats from one to the other.
 	};
 	QVector<LongWrap> longWraps;
 
 	// Rows of the texture follow the face's lower fore-and-aft edge, starting on it, and columns are counted from y = 0.
 	// Faces without such an edge, like the stern, keep the ordinary mapping.
-	void AddLongWrap(const AuScFace& face, const QVector<AuPoint>& corners)
+	// "own" and "ownNormal" describe the face; "corners" and "normal" the shape the rows are fitted to, which for half
+	// of a twisted quad is the whole quad.
+	void AddLongWrap(const QVector<AuPoint>& own, const AuPoint& ownNormal, const QVector<AuPoint>& corners,
+			const AuPoint& normal, bool room)
 	{
 		AuPoint middle(0, 0, 0);
 		foreach(const AuPoint& q, corners)
@@ -730,7 +737,6 @@ namespace
 		}
 		if(!found)
 			return;
-		const AuPoint normal = face.FaceNormal();
 		AuPoint up = Cross(normal, along);
 		const double upLen = Length(up);
 		up = AuPoint(up.x / upLen, up.y / upLen, up.z / upLen);
@@ -739,26 +745,141 @@ namespace
 			up = AuPoint(-up.x, -up.y, -up.z);
 		const double back = from.y / along.y;
 		LongWrap wrap;
-		wrap.normal = normal;
-		face.Extents(wrap.lo, wrap.hi);
+		wrap.room = room;
+		wrap.from = from;
+		wrap.along = along;
+		// The upper edge is the other fore-and-aft one farthest up the face.
+		double farthest = MinEdge, width = 0;
+		wrap.between = false;
+		for(int k=0; k<corners.size(); k++)
+		{
+			const AuPoint a = corners[k], b = corners[(k + 1) % corners.size()];
+			const AuPoint d = Sub(b, a);
+			const double len = Length(d);
+			if(len < MinEdge || std::fabs(d.y) < 0.7 * len)
+				continue;
+			const AuPoint m((a.x + b.x) / 2 - from.x, (a.y + b.y) / 2 - from.y, (a.z + b.z) / 2 - from.z);
+			const double rise = m.x*up.x + m.y*up.y + m.z*up.z;
+			if(rise <= farthest)
+				continue;
+			farthest = rise;
+			width = rise;
+			wrap.between = true;
+			wrap.to = a;
+			wrap.toAlong = AuPoint(d.x / len, d.y / len, d.z / len);
+		}
+		// Hull plating has two rows to a repeat and room panels one; fit a whole number of them across the face.
+		const double row = room ? 1 : 0.5;
+		wrap.rows = row * std::max(1.0, std::floor(width / (TextureSize * row) + 0.5));
+		wrap.normal = ownNormal;
+		wrap.point = own[0];
+		wrap.lo = wrap.hi = own[0];
+		foreach(const AuPoint& q, own)
+		{
+			wrap.lo = AuPoint(std::min(wrap.lo.x, q.x), std::min(wrap.lo.y, q.y), std::min(wrap.lo.z, q.z));
+			wrap.hi = AuPoint(std::max(wrap.hi.x, q.x), std::max(wrap.hi.y, q.y), std::max(wrap.hi.z, q.z));
+		}
 		wrap.plane = AuMatrix4x4(AuPoint(from.x - along.x*back, 0, from.z - along.z*back), along, up);
 		longWraps.append(wrap);
 	}
 
-	bool ApplyLongWrap(AuScFace& face)
+	void FitRows(AuScFace& face, const LongWrap& w)
 	{
-		AuPoint lo, hi;
-		face.Extents(lo, hi);
-		const AuPoint c((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2);
+		for(int k=0; k<face.VertexCount(); k++)
+		{
+			const AuPoint p = face.Vertex(k);
+			const double a = (p.y - w.from.y) / w.along.y, b = (p.y - w.to.y) / w.toAlong.y;
+			const AuPoint low(w.from.x + w.along.x*a, p.y, w.from.z + w.along.z*a);
+			const AuPoint high(w.to.x + w.toAlong.x*b, p.y, w.to.z + w.toAlong.z*b);
+			const AuPoint span = Sub(high, low), here = Sub(p, low);
+			const double size = span.x*span.x + span.y*span.y + span.z*span.z;
+			const double t = size < MinEdge*MinEdge ? 0 : (here.x*span.x + here.y*span.y + here.z*span.z) / size;
+			const QPointF want(p.y / TextureSize, w.rows * std::min(1.0, std::max(0.0, t)));
+			face.TextureMove(k, want - face.Vertex(k).TexCoord());
+		}
+	}
+
+	struct WrapFace
+	{
+		QVector<AuPoint> corners;
+		AuPoint normal;
+	};
+
+	// Registers the faces of one part, taking two triangles that share an edge and nearly face the same way as the
+	// two halves of one twisted quad.
+	void AddLongWraps(const QVector<WrapFace>& faces, bool room)
+	{
+		QVector<int> partner(faces.size(), -1);
+		QVector<QVector<AuPoint> > quads(faces.size());
+		for(int i=0; i<faces.size(); i++)
+		{
+			if(faces[i].corners.size() != 3 || partner[i] >= 0)
+				continue;
+			double best = 0.9;
+			for(int j=i+1; j<faces.size(); j++)
+			{
+				const AuPoint a = faces[i].normal, b = faces[j].normal;
+				const double dot = a.x*b.x + a.y*b.y + a.z*b.z;
+				if(faces[j].corners.size() != 3 || partner[j] >= 0 || dot <= best)
+					continue;
+				QVector<AuPoint> shared, mine, theirs;
+				foreach(const AuPoint& p, faces[i].corners)
+				{
+					bool both = false;
+					foreach(const AuPoint& q, faces[j].corners)
+						both = both || Length(Sub(p, q)) < MinEdge;
+					(both ? shared : mine).append(p);
+				}
+				if(shared.size() != 2)
+					continue;
+				foreach(const AuPoint& q, faces[j].corners)
+					if(Length(Sub(q, shared[0])) >= MinEdge && Length(Sub(q, shared[1])) >= MinEdge)
+						theirs.append(q);
+				if(theirs.size() != 1)
+					continue;
+				best = dot;
+				partner[i] = j;
+				quads[i] = QVector<AuPoint>() << mine[0] << shared[0] << theirs[0] << shared[1];
+			}
+			if(partner[i] >= 0)
+				partner[partner[i]] = i;
+		}
+		for(int i=0; i<faces.size(); i++)
+		{
+			const int j = partner[i];
+			if(j < 0)
+			{
+				AddLongWrap(faces[i].corners, faces[i].normal, faces[i].corners, faces[i].normal, room);
+				continue;
+			}
+			const AuPoint a = faces[i].normal, b = faces[j].normal;
+			AuPoint mean(a.x + b.x, a.y + b.y, a.z + b.z);
+			const double len = Length(mean);
+			mean = AuPoint(mean.x / len, mean.y / len, mean.z / len);
+			AddLongWrap(faces[i].corners, faces[i].normal, quads[qMin(i, j)], mean, room);
+		}
+	}
+
+	bool ApplyLongWrap(AuScFace& face, bool room)
+	{
+		// The middle of the vertices lies on the face; the middle of the box around a slanted face need not.
+		AuPoint c(0, 0, 0);
+		for(int k=0; k<face.VertexCount(); k++)
+		{
+			const AuPoint p = face.Vertex(k);
+			c = AuPoint(c.x + p.x / face.VertexCount(), c.y + p.y / face.VertexCount(), c.z + p.z / face.VertexCount());
+		}
 		const AuPoint n = face.FaceNormal();
 		foreach(const LongWrap& w, longWraps)
 		{
-			const AuPoint local = w.plane.UnProject(c);
-			if(n.x*w.normal.x + n.y*w.normal.y + n.z*w.normal.z > 0.999 && std::fabs(local.z) < MinEdge
+			const AuPoint off = Sub(c, w.point);
+			if(w.room == room && n.x*w.normal.x + n.y*w.normal.y + n.z*w.normal.z > 0.999 && std::fabs(off.x*w.normal.x + off.y*w.normal.y + off.z*w.normal.z) < MinEdge
 					&& c.x > w.lo.x - MinEdge && c.x < w.hi.x + MinEdge && c.y > w.lo.y - MinEdge && c.y < w.hi.y + MinEdge
 					&& c.z > w.lo.z - MinEdge && c.z < w.hi.z + MinEdge)
 			{
 				face.TextureProject(face.TextureIndex(), TextureSize, w.plane);
+				if(w.between)
+					FitRows(face, w);
 				return true;
 			}
 		}
@@ -820,8 +941,8 @@ namespace
 					(*fi)->Extents(lo, hi);
 					FitTexture(**fi, lo, hi);
 				}
-				else if(part->IsHullMesh())
-					ApplyLongWrap(**fi);
+				else if(part->IsHullMesh() || part->IsRoomMesh())
+					ApplyLongWrap(**fi, part->IsRoomMesh());
 			}
 			part->SetFaces(faces);
 		}
@@ -1008,6 +1129,7 @@ namespace
 		// The designer winds faces clockwise as seen from outside.
 		const bool counterClockwise = !solid || volume > 0;
 		AuScFaceList list;
+		QVector<WrapFace> wraps;
 		for(int i=0; i<faces.size(); i++)
 		{
 			const AuPoint n = counterClockwise ? normals[i] : AuPoint(-normals[i].x, -normals[i].y, -normals[i].z);
@@ -1035,17 +1157,21 @@ namespace
 					corners.append(p[k]);
 				fitted.append(corners);
 			}
-			if(type == "hull" && wrapLong)
+			if(wrapLong && (type == "hull" || (type == "room" && std::fabs(face->FaceNormal().z) < 0.9)))
 			{
 				QVector<AuPoint> corners;
 				for(int k=0; k<int(p.size()); k++)
 					corners.append(p[k]);
-				AddLongWrap(*face, corners);
+				WrapFace shape;
+				shape.corners = corners;
+				shape.normal = face->FaceNormal();
+				wraps.append(shape);
 			}
 			list.AddFace(*face);
 			delete face;
 		}
 
+		AddLongWraps(wraps, type == "room");
 		if(type == "hull")
 		{
 			const QString ref = obj.value("ref").toString();
