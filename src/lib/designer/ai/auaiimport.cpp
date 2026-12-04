@@ -642,6 +642,7 @@ namespace
 
 	// Corners of the faces that asked for "fit", collected while one file is read.
 	QVector<QVector<AuPoint> > fitted;
+	bool wrapLong = false;
 
 	bool IsFitted(const AuScFace& face)
 	{
@@ -680,6 +681,79 @@ namespace
 		face.Transform(shift.Inverse());
 	}
 
+	// With "hullWrap": "long", how the texture lies on one hull face as the file gave it, before any openings
+	// were cut, so that all the pieces left of a face share one mapping.
+	struct LongWrap
+	{
+		AuPoint normal, lo, hi;
+		AuMatrix4x4 plane;
+	};
+	QVector<LongWrap> longWraps;
+
+	// Rows of the texture follow the face's lower fore-and-aft edge, starting on it, and columns are counted from y = 0.
+	// Faces without such an edge, like the stern, keep the ordinary mapping.
+	void AddLongWrap(const AuScFace& face, const QVector<AuPoint>& corners)
+	{
+		AuPoint middle(0, 0, 0);
+		foreach(const AuPoint& q, corners)
+			middle = AuPoint(middle.x + q.x / corners.size(), middle.y + q.y / corners.size(), middle.z + q.z / corners.size());
+		bool found = false;
+		double best = 0;
+		AuPoint from, along;
+		for(int k=0; k<corners.size(); k++)
+		{
+			const AuPoint a = corners[k], b = corners[(k + 1) % corners.size()];
+			const AuPoint d = Sub(b, a);
+			const double len = Length(d);
+			if(len < MinEdge || std::fabs(d.y) < 0.7 * len)
+				continue;
+			// Lowest first, then outermost.
+			const double score = (a.z + b.z) / 2 - 0.001 * std::fabs(a.x + b.x) / 2;
+			if(found && score >= best)
+				continue;
+			found = true;
+			best = score;
+			from = a;
+			const double sign = d.y > 0 ? 1 : -1;
+			along = AuPoint(sign * d.x / len, sign * d.y / len, sign * d.z / len);
+		}
+		if(!found)
+			return;
+		const AuPoint normal = face.FaceNormal();
+		AuPoint up = Cross(normal, along);
+		const double upLen = Length(up);
+		up = AuPoint(up.x / upLen, up.y / upLen, up.z / upLen);
+		const AuPoint toMiddle = Sub(middle, from);
+		if(up.x*toMiddle.x + up.y*toMiddle.y + up.z*toMiddle.z < 0)
+			up = AuPoint(-up.x, -up.y, -up.z);
+		const double back = from.y / along.y;
+		LongWrap wrap;
+		wrap.normal = normal;
+		face.Extents(wrap.lo, wrap.hi);
+		wrap.plane = AuMatrix4x4(AuPoint(from.x - along.x*back, 0, from.z - along.z*back), along, up);
+		longWraps.append(wrap);
+	}
+
+	bool ApplyLongWrap(AuScFace& face)
+	{
+		AuPoint lo, hi;
+		face.Extents(lo, hi);
+		const AuPoint c((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2);
+		const AuPoint n = face.FaceNormal();
+		foreach(const LongWrap& w, longWraps)
+		{
+			const AuPoint local = w.plane.UnProject(c);
+			if(n.x*w.normal.x + n.y*w.normal.y + n.z*w.normal.z > 0.999 && std::fabs(local.z) < MinEdge
+					&& c.x > w.lo.x - MinEdge && c.x < w.hi.x + MinEdge && c.y > w.lo.y - MinEdge && c.y < w.hi.y + MinEdge
+					&& c.z > w.lo.z - MinEdge && c.z < w.hi.z + MinEdge)
+			{
+				face.TextureProject(face.TextureIndex(), TextureSize, w.plane);
+				return true;
+			}
+		}
+		return false;
+	}
+
 	// A jig cut leaves its linings untextured and smears the textures on the pieces it joins, so map every visible face
 	// afresh once all the cutting is done. Faces keep their palette slots. Stations keep their screens as made.
 	void Retexture(AuScParts& parts, int glassTexture)
@@ -704,6 +778,8 @@ namespace
 				(*fi)->TextureUnwrap(tex, glass ? GlassTextureSize : TextureSize, true, axis, AuMatrix4x4());
 				if(!glass && IsFitted(**fi))
 					FitTexture(**fi);
+				else if(part->IsHullMesh())
+					ApplyLongWrap(**fi);
 			}
 			part->SetFaces(faces);
 		}
@@ -916,6 +992,13 @@ namespace
 				for(int k=0; k<int(p.size()); k++)
 					corners.append(p[k]);
 				fitted.append(corners);
+			}
+			if(type == "hull" && wrapLong)
+			{
+				QVector<AuPoint> corners;
+				for(int k=0; k<int(p.size()); k++)
+					corners.append(p[k]);
+				AddLongWrap(*face, corners);
 			}
 			list.AddFace(*face);
 			delete face;
@@ -1845,6 +1928,14 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 		return false;
 	}
 	fitted.clear();
+	longWraps.clear();
+	const QString hullWrap = root.value("hullWrap").toString();
+	if(!hullWrap.isEmpty() && hullWrap != "long")
+	{
+		error = "\"hullWrap\" can only be \"long\".";
+		return false;
+	}
+	wrapLong = hullWrap == "long";
 	RoomRefs rooms, hulls;
 	for(int i=0; i<array.size(); i++)
 	{

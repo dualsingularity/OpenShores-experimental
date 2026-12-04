@@ -136,3 +136,5 @@ needs its console, or the design fails finalization.
 * `"glassTexture"` sets the slot windows take their tint from.
 * Import sets the palette separately from the parts, so Undo of the import may leave it changed. See
   `examples/textured-ship.json`.
+* `"hullWrap": "long"` lays hull textures in rows that follow each face's lower fore-and-aft edge, so sloped faces
+  agree with their neighbours. Without it each face lines its texture up with straight up.
