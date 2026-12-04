@@ -62,6 +62,7 @@ namespace
 	const double GlassTextureSize = 1e12;	// So large that glass shows no pattern.
 	const double HullVoidInset = 1;			// Feet inside the sides of a hull doorway.
 	const double HullVoidReach = 4.6;		// Feet the hull void extends beyond a hull door, as on shipped designs.
+	const double BunkSpacing = 2;		// Least height between one berth and another above it.
 	const double MaxScreenGap = 0.3;		// Feet from a station screen back to the furniture under it.
 	const double PanelLift = 0.05;			// Feet a wall panel stands out from its wall.
 	const double PanelStandOff = 2;			// Feet in front of a panel that must be inside a room.
@@ -1303,11 +1304,76 @@ namespace
 		return AddPart(*panel, obj, parts, error);
 	}
 
+	// A berth is a flat marker that someone lies on. It has no shape of its own; a file draws any bed as a mesh.
+	bool ReadBerth(const QJsonObject& obj, AuScParts& parts, QString& error)
+	{
+		AuPoint at, look;
+		if(!ReadPlacement(obj, at, look, error))
+			return false;
+		AuScBerthCapt captain;
+		AuScBerthOfficer officer;
+		AuScBerthCrew crew;
+		AuScBerthPassenger passenger;
+		AuScBerthTroop troop;
+		AuScBerth* berth = 0;
+		const QString kind = obj.value("berth").toString();
+		if(kind == "captain")
+			berth = &captain;
+		else if(kind == "officer")
+			berth = &officer;
+		else if(kind == "crew")
+			berth = &crew;
+		else if(kind == "passenger")
+			berth = &passenger;
+		else if(kind == "troop")
+			berth = &troop;
+		else
+		{
+			error = "needs \"berth\": captain, officer, crew, passenger or troop";
+			return false;
+		}
+		berth->MakeIcon(at, float(std::atan2(-look.x, look.y)), AuMatrix4x4());
+		AuPoint lo, hi;
+		if(!berth->ModelExtents(lo, hi))
+		{
+			error = "could not be made";
+			return false;
+		}
+		bool anyVoid = false, inVoid = false;
+		for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
+		{
+			AuPoint min, max;
+			if(!(*pi)->ModelExtents(min, max))
+				continue;
+			const bool across = lo.x < max.x - MinEdge && hi.x > min.x + MinEdge && lo.y < max.y - MinEdge
+					&& hi.y > min.y + MinEdge;
+			if(across && (*pi)->IsBerth() && std::fabs(min.z - at.z) < BunkSpacing)
+			{
+				error = QString("overlaps another berth; stacked bunks need %1 ft between them").arg(BunkSpacing);
+				return false;
+			}
+			if(!(*pi)->IsRoomVoid() || (*pi)->AssociatedPartId())
+				continue;
+			anyVoid = true;
+			inVoid = inVoid || (lo.x > min.x - MinEdge && hi.x < max.x + MinEdge && lo.y > min.y - MinEdge
+					&& hi.y < max.y + MinEdge && at.z > min.z - MinEdge && at.z < max.z - 1);
+		}
+		if(anyVoid && !inVoid)
+		{
+			error = QString("must lie wholly inside a room void listed before it, %1 x %2 ft")
+					.arg(hi.x - lo.x, 0, 'f', 1).arg(hi.y - lo.y, 0, 'f', 1);
+			return false;
+		}
+		return AddPart(*berth, obj, parts, error);
+	}
+
 	bool ReadPart(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, RoomRefs& hulls, QString& error)
 	{
 		const QString type = obj.value("type").toString();
 		if(type == "walkPath")
 			return ReadWalkPath(obj, parts, error);
+		if(type == "berth")
+			return ReadBerth(obj, parts, error);
 		if(type == "panel")
 			return ReadPanel(obj, parts, error);
 		if(type == "station")
@@ -1322,7 +1388,7 @@ namespace
 			return ReadDoor(obj, parts, rooms, hulls, type == "hullDoor", error);
 		if(type == "window")
 			return ReadWindow(obj, parts, rooms, hulls, error);
-		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor, window, console, deskStation, station, panel or walkPath";
+		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor, window, console, deskStation, station, panel, berth or walkPath";
 		return false;
 	}
 }
