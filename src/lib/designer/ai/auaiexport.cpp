@@ -270,7 +270,25 @@ namespace
 			d["initiallyLocked"] = door->IsInitiallyLocked();
 			d["remoteSpacecraftDoor"] = door->IsRemoteSpacecraftDoor();
 			d["remoteVehicleDoor"] = door->IsRemoteVehicleDoor();
+			if(door->IsTurboLiftDoor())
+				d["stop"] = door->StopName();
 			out["door"] = d;
+		}
+		if(part.IsTurboLiftMesh())
+		{
+			// Where the car goes: each stop's offset from where the car was drawn.
+			const AuScLift& lift = static_cast<const AuScLift&>(part);
+			QJsonArray stops;
+			foreach(const QString& name, lift.StopNames())
+			{
+				const AuPoint at = lift.StopMatrixAt(name).Translation();
+				QJsonObject o;
+				o["name"] = name;
+				o["offset"] = QJsonArray() << at.x << at.y << at.z;
+				stops.append(o);
+			}
+			out["stops"] = stops;
+			out["atStop"] = lift.AtStop();
 		}
 		const AuScStatePart* stated = dynamic_cast<const AuScStatePart*>(&part);
 		if(stated)

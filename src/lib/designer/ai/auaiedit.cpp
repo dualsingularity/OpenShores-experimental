@@ -365,6 +365,26 @@ namespace
 		return true;
 	}
 
+	// True if the door stands where the lift's car opening comes at this stop. Several lifts may use the same stop names.
+	bool AtStop(const AuScPart& door, const AuScPart& lift, const QString& stop)
+	{
+		AuScPart* drawn = lift.Clone();
+		static_cast<AuScLift*>(drawn)->SetStop(QString());
+		static_cast<AuScLift*>(drawn)->SetState(AuScLift::DoorJig);
+		AuScFaceList jig, faces;
+		drawn->Faces(jig);
+		delete drawn;
+		door.Faces(faces);
+		if(jig.isEmpty() || faces.isEmpty())
+			return false;
+		AuPoint lo, hi, min, max;
+		jig.Extents(lo, hi);
+		faces.Extents(min, max);
+		const AuPoint by = static_cast<const AuScLift&>(lift).StopMatrixAt(stop).Translation();
+		return min.x < hi.x + by.x && max.x > lo.x + by.x && min.y < hi.y + by.y && max.y > lo.y + by.y
+				&& min.z < hi.z + by.z && max.z > lo.z + by.z;
+	}
+
 	// What moving or deleting parts may leave for someone to put right.
 	void Warn(const AuScDesign& design, const QSet<quint16>& moved, const QSet<quint16>& deleted, QStringList& warnings)
 	{
@@ -429,6 +449,8 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 	QSet<quint16> moved, deleted, repainted, filled;
 	QList<int> replacements;
 	QList<quint16> openings;
+	QSet<quint16> landings;				// Doors of removed lift stops.
+	QSet<quint16> lifts;
 	for(int i=0; i<changes.size(); i++)
 	{
 		const QJsonObject change = changes[i].toObject();
@@ -437,8 +459,9 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 		const quint16 id = number >= 1 && number <= 0xffff && number == std::floor(number) ? quint16(number) : 0;
 		const AuScPart* part = id ? parts.value(id) : 0;
 		QString why;
-		if(op != "repaint" && op != "move" && op != "delete" && op != "removeOpening" && op != "replace")
-			why = "needs \"op\" to be repaint, move, delete, removeOpening or replace";
+		if(op != "repaint" && op != "move" && op != "delete" && op != "removeOpening" && op != "replace"
+				&& op != "removeStop")
+			why = "needs \"op\" to be repaint, move, delete, removeOpening, replace or removeStop";
 		else if(!part)
 			why = "names a part \"id\" that is not in the design";
 		else if(part->IsSealed() && !part->ArchId().IsNull() && part->ArchId() != viewerId)
@@ -449,14 +472,54 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 			why = "changes a part that the file also deletes";
 		else if(CheckExpected(change, *part, why))		// Always against the part as exported.
 		{
-			if(op == "replace")
+			if(op == "removeStop")
+			{
+				const QString stop = change.value("stop").toString();
+				if(!part->IsTurboLiftMesh())
+					why = "can only remove a stop from a turbo lift";
+				else if(moved.contains(id))
+					why = "moves a lift it also removes a stop from";
+				else
+				{
+					const bool had = edit.changed.contains(id);
+					AuScPart* copy = had ? edit.changed.value(id) : part->Clone();
+					if(!copy->DeleteStop(stop))
+						why = QString("names a \"stop\" the lift does not have; it has %1").arg(part->StopNames().join(", "));
+					if(had)
+						;
+					else if(why.isEmpty())
+						edit.changed.insert(id, copy);
+					else
+						delete copy;
+				}
+				if(why.isEmpty())
+				{
+					lifts.insert(id);
+					edit.summary << QString("Remove stop \"%1\" from %2").arg(stop, Label(id, *part));
+					int doors = 0;
+					for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
+						if((*pi)->IsTurboLiftDoor() && (*pi)->StopName() == stop && AtStop(**pi, *part, stop))
+						{
+							if((*pi)->IsLocked() || (*pi)->IsHidden())
+								why = "removes a stop whose door is locked or hidden";
+							else if((*pi)->IsSealed() && !(*pi)->ArchId().IsNull() && (*pi)->ArchId() != viewerId)
+								why = "removes a stop whose door is sealed by another architect";
+							openings.append(pi.key());
+							landings.insert(pi.key());
+							doors++;
+						}
+					if(!doors)
+						edit.warnings << QString("No landing door was found for stop \"%1\"; check the walls there.").arg(stop);
+				}
+			}
+			else if(op == "replace")
 				replacements.append(i);		// Made after the other changes, when what is on the part is known.
 			else if(op == "removeOpening")
 			{
 				if(!part->IsDoor() && part->Type() != AuScPart::Part_Window)
 					why = "can only remove the opening of a door, hull door or window";
 				else if(part->IsDoor() && part->IsTurboLiftDoor())
-					why = "names a turbolift door, whose opening cannot be filled yet";
+					why = "names a turbolift door; use removeStop on its lift";
 				else if(moved.contains(id) || repainted.contains(id))
 					why = "changes a part that the file also deletes";
 				else
@@ -537,7 +600,7 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 		}
 		QList<quint16> walls;
 		QString why;
-		if(!AuAiOpening::Fill(id, parts, going, edit.changed, walls, why))
+		if(!AuAiOpening::Fill(id, parts, going, edit.changed, walls, why, landings.contains(id) ? 1 : 2))
 		{
 			error = QString("%1 %2.").arg(Label(id, *part), why);
 			return false;
@@ -581,6 +644,25 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 					Label(other, *parts.value(other)));
 			return false;
 		}
+	}
+	// A lift needs two stops to be any use, counting those the file adds.
+	foreach(quint16 id, lifts)
+	{
+		int stops = edit.changed.value(id)->StopNames().size();
+		foreach(const QJsonValue& v, root.value("parts").toArray())
+		{
+			const QJsonObject added = v.toObject();
+			if(added.value("type").toString() == "liftStop" && quint16(root.value("refs").toObject()
+					.value(added.value("lift").toString()).toObject().value("id").toInt()) == id)
+				stops++;
+		}
+		if(stops < 2)
+		{
+			error = QString("%1 would be left with fewer than two stops. Add another, or delete the whole lift.")
+					.arg(Label(id, *parts.value(id)));
+			return false;
+		}
+		edit.warnings << "Check walk paths on the decks " + Label(id, *parts.value(id)) + " serves.";
 	}
 	// "refs": {"name": {"id": n, "expect": {...}}}
 	const QJsonObject refs = root.value("refs").toObject();
@@ -634,7 +716,8 @@ void AuAiEdit::AddCuts(const AuScParts& altered, const AuScDesign& design, Edit&
 	std::sort(ids.begin(), ids.end());
 	foreach(quint16 id, ids)
 	{
-		edit.summary << "Cut an opening in " + Label(id, *design.Parts().value(id));
+		const AuScPart& part = *design.Parts().value(id);
+		edit.summary << (part.IsTurboLiftMesh() ? "Add a stop to " : "Cut an opening in ") + Label(id, part);
 		const bool had = edit.changed.contains(id);
 		if(had)
 			delete edit.changed.take(id);		// The cut version already includes any other change.

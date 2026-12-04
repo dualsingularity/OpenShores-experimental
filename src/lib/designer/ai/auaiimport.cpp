@@ -84,6 +84,8 @@ namespace
 	QHash<quint16, int> doorTextures;
 	// Ids of the parts already in the design, when new parts are read against them.
 	QSet<quint16> present;
+	QHash<QString, quint16> liftRefs;	// Existing turbo lifts named in "refs".
+	QSet<quint16> liftSeeds;			// Walk paths at new stops of those.
 	const double HullVoidInset = 1;			// Feet inside the sides of a hull doorway.
 	const double HullVoidReach = 4.6;		// Feet the hull void extends beyond a hull door, as on shipped designs.
 	const double BunkSpacing = 2;		// Least height between one berth and another above it.
@@ -2679,6 +2681,86 @@ namespace
 		return AddPart(passage, obj, parts, error);
 	}
 
+	// Gives a lift one more stop: the car moved by the stop's "offset" from where it was drawn, a landing door cut where
+	// the car's opening "lo".."hi" then comes, and that door's void and walk path.
+	bool AddLiftStop(const QJsonObject& obj, const QJsonObject& stop, AuScParts& parts, const RoomRefs& rooms,
+			quint16 liftId, const AuPoint& lo, const AuPoint& hi, quint16& pathId, QString& error)
+	{
+		const bool throughX = hi.x - lo.x < hi.y - lo.y;
+		const double thickness = throughX ? hi.x - lo.x : hi.y - lo.y;
+		const QString name = stop.value("name").toString();
+		const quint16 landing = rooms.value(stop.value("landing").toString());
+		AuPoint offset;
+		if(name.isEmpty() || name.size() > 32 || !landing || !ReadPoint(stop.value("offset"), offset))
+		{
+			error = "needs each stop to have a \"name\", an \"offset\" from where the car was drawn and a \"landing\" room";
+			return false;
+		}
+		AuScLift* lift = static_cast<AuScLift*>(parts.value(liftId));
+		if(!lift->AddStop(name) || lift->StopNames().count(name) != 1)
+		{
+			error = "has two stops with the same name, or a name the designer rejects";
+			return false;
+		}
+		lift->SetStop(name);
+		AuMatrix4x4 move;
+		move.Translate(offset);
+		lift->TransformLiftStop(move);
+
+		const AuPoint at(lo + offset), to(hi + offset);
+		if(!HasLevel(*parts.value(landing), at.z))
+		{
+			error = QString("needs the landing floor of stop \"%1\" level with the bottom of the door").arg(name);
+			return false;
+		}
+		if(!ClearOfPresent(parts, at, to, error))
+			return false;
+		AuPoint roomMin, roomMax;
+		parts.value(landing)->ModelExtents(roomMin, roomMax);
+		AuScSelection selection;
+		selection.insert(liftId, AuScSelectInfo());
+		selection.insert(landing, AuScSelectInfo());
+		AuScParts added, changed, deleted;
+		const bool cut = parts.JigCutParts(AuId(), selection, added, changed, deleted);
+		quint16 doorId = 0;
+		if(cut)
+			for(AuScParts::const_iterator pi = added.cbegin(); pi != added.cend(); ++pi)
+				if((*pi)->IsDoor())
+					doorId = pi.key();
+		if(!doorId || !changed.contains(landing) || !changed.contains(liftId))
+		{
+			error = QString("could not cut the door of stop \"%1\"; its box must pass through the car wall and the "
+					"landing wall").arg(name);
+			return false;
+		}
+		AuScPart* door = parts.value(doorId);
+		door->SetState(AuScDoor::Closed);
+		door->SetGroupName(stop.value("landing").toString().left(64));
+		NoteDoorRef(stop, doorId);
+
+		const double mid = throughX ? (at.x + to.x) / 2 : (at.y + to.y) / 2;
+		const double reach = thickness / 2 + DoorReach;
+		const double out = mid > (throughX ? (roomMin.x + roomMax.x) / 2 : (roomMin.y + roomMax.y) / 2) ? 1 : -1;
+		AuScRoomVoid passage;
+		passage.AddFaces(Passage(at, to, throughX, mid - out * reach, mid + out * reach, CharacterInset));
+		if(!SetGravity(passage, obj, error))
+			return false;
+		passage.SetAssociatedPart(doorId, AuScDoor::Open);
+		if(!AddPart(passage, obj, parts, error))
+			return false;
+		AuPoint from((at.x + to.x) / 2, (at.y + to.y) / 2, at.z + CharacterInset);
+		AuPoint end(from);
+		(throughX ? from.x : from.y) = mid - out * reach;		// Landing side.
+		(throughX ? end.x : end.y) = mid + out * reach;		// Inside the car.
+		AuScPathWalk path;
+		path.MakePath(from, end);
+		path.SetAssociatedPart(doorId, AuScDoor::Open);
+		pathId = AddPart(path, obj, parts, error);
+		if(!pathId)
+			return false;
+		return true;
+	}
+
 	// A car, the opening in its side, and the stops it travels between, each with a landing door of the same name.
 	bool ReadTurboLift(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, RoomRefs& hulls, QString& error)
 	{
@@ -2743,80 +2825,64 @@ namespace
 		for(int i=0; i<stops.size(); i++)
 		{
 			const QJsonObject stop = stops[i].toObject();
-			const QString name = stop.value("name").toString();
-			const quint16 landing = rooms.value(stop.value("landing").toString());
-			AuPoint offset;
-			if(name.isEmpty() || name.size() > 32 || !landing || !ReadPoint(stop.value("offset"), offset))
-			{
-				error = "needs each stop to have a \"name\", an \"offset\" from where the car was drawn and a \"landing\" room";
-				return false;
-			}
-			lift = static_cast<AuScLift*>(parts.value(liftId));
-			if(!lift->AddStop(name))
+			if(i == 0)
+				firstStop = stop.value("name").toString();
+			// AddStop takes a repeated name as a request to reset it.
+			if(static_cast<AuScLift*>(parts.value(liftId))->StopNames().contains(stop.value("name").toString()))
 			{
 				error = "has two stops with the same name, or a name the designer rejects";
 				return false;
 			}
-			lift->SetStop(name);
-			AuMatrix4x4 move;
-			move.Translate(offset);
-			lift->TransformLiftStop(move);
-			if(i == 0)
-				firstStop = name;
-
-			const AuPoint at(lo + offset), to(hi + offset);
-			if(!HasLevel(*parts.value(landing), at.z))
-			{
-				error = QString("needs the landing floor of stop \"%1\" level with the bottom of the door").arg(name);
-				return false;
-			}
-			AuPoint roomMin, roomMax;
-			parts.value(landing)->ModelExtents(roomMin, roomMax);
-			AuScSelection selection;
-			selection.insert(liftId, AuScSelectInfo());
-			selection.insert(landing, AuScSelectInfo());
-			AuScParts added, changed, deleted;
-			const bool cut = parts.JigCutParts(AuId(), selection, added, changed, deleted);
-			quint16 doorId = 0;
-			if(cut)
-				for(AuScParts::const_iterator pi = added.cbegin(); pi != added.cend(); ++pi)
-					if((*pi)->IsDoor())
-						doorId = pi.key();
-			if(!doorId || !changed.contains(landing) || !changed.contains(liftId))
-			{
-				error = QString("could not cut the door of stop \"%1\"; its box must pass through the car wall and the "
-						"landing wall").arg(name);
-				return false;
-			}
-			AuScPart* door = parts.value(doorId);
-			door->SetState(AuScDoor::Closed);
-			door->SetGroupName(stop.value("landing").toString().left(64));
-			NoteDoorRef(stop, doorId);
-
-			const double mid = throughX ? (at.x + to.x) / 2 : (at.y + to.y) / 2;
-			const double reach = thickness / 2 + DoorReach;
-			const double out = mid > (throughX ? (roomMin.x + roomMax.x) / 2 : (roomMin.y + roomMax.y) / 2) ? 1 : -1;
-			AuScRoomVoid passage;
-			passage.AddFaces(Passage(at, to, throughX, mid - out * reach, mid + out * reach, CharacterInset));
-			if(!SetGravity(passage, obj, error))
-				return false;
-			passage.SetAssociatedPart(doorId, AuScDoor::Open);
-			if(!AddPart(passage, obj, parts, error))
-				return false;
-			AuPoint from((at.x + to.x) / 2, (at.y + to.y) / 2, at.z + CharacterInset);
-			AuPoint end(from);
-			(throughX ? from.x : from.y) = mid - out * reach;		// Landing side.
-			(throughX ? end.x : end.y) = mid + out * reach;		// Inside the car.
-			AuScPathWalk path;
-			path.MakePath(from, end);
-			path.SetAssociatedPart(doorId, AuScDoor::Open);
-			const quint16 pathId = AddPart(path, obj, parts, error);
-			if(!pathId)
+			quint16 pathId = 0;
+			if(!AddLiftStop(obj, stop, parts, rooms, liftId, lo, hi, pathId, error))
 				return false;
 			links.append(pathId);
 		}
 		static_cast<AuScLift*>(parts.value(liftId))->SetStop(firstStop);
 		liftLinks.append(links);
+		return true;
+	}
+
+	// One more stop for a lift the design already has, named in "refs".
+	bool ReadLiftStop(const QJsonObject& obj, AuScParts& parts, const RoomRefs& rooms, QString& error)
+	{
+		const quint16 liftId = liftRefs.value(obj.value("lift").toString());
+		if(!liftId)
+		{
+			error = "needs \"lift\" to be a turbo lift named in \"refs\"";
+			return false;
+		}
+		AuScLift* lift = static_cast<AuScLift*>(parts.value(liftId));
+		const QString name = obj.value("name").toString();
+		if(lift->StopNames().contains(name))
+		{
+			error = "names a stop the lift already has";
+			return false;
+		}
+		const QString was = lift->AtStop();
+		// The opening in the car, where the car was drawn, is kept in the lift's door jig.
+		AuScPart* drawn = lift->Clone();
+		static_cast<AuScLift*>(drawn)->SetStop(QString());
+		static_cast<AuScLift*>(drawn)->SetState(AuScLift::DoorJig);
+		AuScFaceList jig;
+		drawn->Faces(jig);
+		AuPoint lo, hi;
+		if(!jig.isEmpty())
+			jig.Extents(lo, hi);
+		const bool usable = !jig.isEmpty();
+		delete drawn;
+		if(!usable)
+		{
+			error = "names a lift without a door jig, so where its door belongs is not known";
+			return false;
+		}
+		lo.z -= DoorSill;
+		quint16 pathId = 0;
+		if(!AddLiftStop(obj, obj, parts, rooms, liftId, lo, hi, pathId, error))
+			return false;
+		if(!was.isEmpty())
+			static_cast<AuScLift*>(parts.value(liftId))->SetStop(was);
+		liftSeeds.insert(pathId);		// The lift itself leads there.
 		return true;
 	}
 
@@ -3026,6 +3092,12 @@ namespace
 						todo.append(id);
 						reached.insert(id);
 					}
+		foreach(quint16 id, all)
+			if(liftSeeds.contains(id) && !reached.contains(id))
+			{
+				todo.append(id);
+				reached.insert(id);
+			}
 		while(!todo.isEmpty())
 		{
 			const quint16 current = todo.takeLast();
@@ -3470,6 +3542,8 @@ namespace
 			return ReadHatch(obj, parts, rooms, error);
 		if(type == "turboLift")
 			return ReadTurboLift(obj, parts, rooms, hulls, error);
+		if(type == "liftStop")
+			return ReadLiftStop(obj, parts, rooms, error);
 		if(type == "ladder")
 			return ReadLadder(obj, parts, error);
 		if(type == "stairs")
@@ -3488,7 +3562,7 @@ namespace
 			return ReadLandingGear(obj, parts, error);
 		if(type == "hullVoid")
 			return ReadHullVoid(obj, parts, error);
-		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor, window, console, deskStation, station, panel, berth, troopPost, podBay, turret, decal, lens, light, contrail, walkPath, hatch, turboLift, ladder, stairs, barrier, hullVoid, parkingSpot, vehicleSpot, itemSpot, launcher, landingSystem, landingGear, statusPanel, berthName, customDecal, camera or gameTable";
+		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor, window, console, deskStation, station, panel, berth, troopPost, podBay, turret, decal, lens, light, contrail, walkPath, hatch, turboLift, liftStop, ladder, stairs, barrier, hullVoid, parkingSpot, vehicleSpot, itemSpot, launcher, landingSystem, landingGear, statusPanel, berthName, customDecal, camera or gameTable";
 		return false;
 	}
 }
@@ -3589,6 +3663,8 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 	wrapLong = hullWrap == "long";
 	RoomRefs rooms, hulls;
 	present.clear();
+	liftRefs.clear();
+	liftSeeds.clear();
 	if(changing)
 	{
 		parts = *existing;			// New parts are read among those the design has.
@@ -3609,12 +3685,14 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 					berthRefs.insert(ri.key(), ri.value());
 				else if(type == AuScPart::Part_StationFireControl || type == AuScPart::Part_ConsoleFireControl)
 					weaponRefs.insert(ri.key(), ri.value());
+				else if(part->IsTurboLiftMesh())
+					liftRefs.insert(ri.key(), ri.value());
 				else if(part->IsDoor())
 					doorRefs.insert(ri.key(), ri.value());
 				else
 				{
 					error = QString("\"refs\" cannot name a %1; use rooms, meshes, hulls, room voids, berths, weapon "
-							"stations or doors.").arg(part->TypeName());
+							"stations, doors or turbo lifts.").arg(part->TypeName());
 					return false;
 				}
 			}
@@ -3651,7 +3729,8 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 				error = "Existing parts cannot be altered here.";
 				return false;
 			}
-			RetextureCuts(*before, **pi);
+			if(!(*pi)->IsTurboLiftMesh())
+				RetextureCuts(*before, **pi);
 			altered->insert(id, (*pi)->Clone());
 		}
 		delete *pi;

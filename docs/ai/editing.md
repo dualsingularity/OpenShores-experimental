@@ -42,6 +42,7 @@ new parts are added.
   axis, positive clockwise seen from above (front goes to starboard), and happens before the shift.
 * `removeOpening` takes out a door, hull door or window and closes the walls. See "Doors and windows" below.
 * `replace` gives a room, mesh or hull a new shape. See "Replacing a shape" below.
+* `removeStop` takes one stop and its landing door off a turbo lift. See "Turbo lift stops" below.
 * `delete` removes the part. Every part whose `associatedPart` is a deleted part must be deleted in the same file.
 
 Locked parts, hidden parts and parts sealed by another architect cannot be changed.
@@ -137,6 +138,35 @@ the old one, such as paint or animation.
 set in, then add replacement walls and every opening they need, as in an ordinary import. Tell the user this rebuilds
 walls, and propose it before writing the file.
 
+## Turbo lift stops
+
+A lift part in the export lists its `stops` (each a `name` and the car's `offset` from where it was drawn) and `atStop`.
+Each landing door shows its stop as `door.stop`.
+
+**Removing a stop**
+
+```json
+{"op": "removeStop", "id": 28, "expect": {"type": "Turbo Lift", "min": [7.6,-4,0.5], "max": [17,6,10]}, "stop": "Deck 2"}
+```
+
+The lift loses the stop, and its landing door goes with that door's void and path. The hole in the landing wall is
+filled as for `removeOpening`; the car keeps its doorway.
+
+**Adding a stop**: name the lift and the landing room in `"refs"`, and add to `parts`:
+
+```json
+{"type": "liftStop", "lift": "lift", "name": "Deck 3", "offset": [0,0,21], "landing": "loft", "group": "Loft"}
+```
+
+* `offset` is measured like those in the export. The car's doorway at that offset must pass into the landing room's
+  wall, with the room's floor level with the bottom of the doorway, exactly as for a stop of a new `turboLift`.
+* `texture` and `automatic` set the landing door, as for a new lift.
+* Add walk paths on that deck ending where the landing door's path ends; the lift joins that path to the rest.
+
+**Moving, renaming or rebuilding a stop**: `removeStop` and `liftStop` in one file. A lift must keep at least two stops.
+The landing door is a new part, so its paint and other hand edits are redone. If the lift was showing the removed stop,
+it shows another afterwards.
+
 ## Replacing a shape
 
 ```json
@@ -167,7 +197,8 @@ work around a lock or seal. Tell the user before using any workaround that rebui
 | shares its opening with … remove that as well | Add a `removeOpening` for that part in the same file. If that one is refused too, rebuild the walls |
 | has linings running further than a doorway should | Rebuild the walls |
 | has no surfaces to show where its opening is | Ask the user to set the door to its closed state, then export again |
-| turbolift door, whose opening cannot be filled yet | Ask the user to change the lift in the designer. Rebuilding a lift by file is untested |
+| names a turbolift door; use removeStop on its lift | `removeStop` the stop the door belongs to (`door.stop` in the export) |
+| would be left with fewer than two stops | Add a `liftStop` in the same file, or `delete` the lift, its landing doors and their linked parts |
 | replaces a part that … is set in | `removeOpening` that door or window in the same file (or rebuild as below) and cut it again in `parts` |
 | would leave … without the surface it is on | Keep a face where the fitting touches, or `delete` the fitting and add it again against the new shape (berth names, panels and decals through `refs`) |
 | replaces a part that the file also changes or deletes | Put everything into `shape` (position, textures, paint) and drop the other change |

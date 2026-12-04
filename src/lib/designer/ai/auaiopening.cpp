@@ -310,7 +310,7 @@ bool AuAiOpening::KeepsSupport(const AuScPart& fitting, const AuScPart& before, 
 }
 
 bool AuAiOpening::Fill(quint16 id, const AuScParts& parts, const QSet<quint16>& removed, AuScParts& changed,
-		QList<quint16>& walls, QString& error)
+		QList<quint16>& walls, QString& error, int holes)
 {
 	const AuScPart* opening = parts.value(id);
 	Hole h;
@@ -415,7 +415,7 @@ bool AuAiOpening::Fill(quint16 id, const AuScParts& parts, const QSet<quint16>& 
 		if(!walls.contains(wall))
 			walls.append(wall);
 	}
-	if(to - from > Close ? filled < 2 : !filled && !closed)
+	if(to - from > Close ? filled < holes : !filled && !closed)
 	{
 		error = "has no hole in any wall that this can recognize; only rectangular openings in flat walls can be filled";
 		return false;

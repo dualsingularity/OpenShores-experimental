@@ -12,9 +12,10 @@ namespace AuAiOpening
 	// Takes the opening that the door or window 'id' stands in out of the walls of 'parts': its linings are removed and
 	// the holes covered with new faces mapped and colored like the wall beside them. Only upright or level rectangular
 	// openings in flat walls are handled. 'removed' names every part going away. Altered walls are listed in 'walls' and
-	// replaced in 'changed' (new versions by part id, which may already hold some). Returns false and says why in 'error'.
+	// replaced in 'changed' (new versions by part id, which may already hold some). 'holes' is how many walls must be
+	// closed: 1 for a lift's landing door, as the car keeps its opening. Returns false and says why in 'error'.
 	bool Fill(quint16 id, const AuScParts& parts, const QSet<quint16>& removed, AuScParts& changed, QList<quint16>& walls,
-			QString& error);
+			QString& error, int holes = 2);
 
 	// True if the fitting 'fitting' lies on a face of 'wall'.
 	bool LiesOn(const AuScPart& fitting, const AuScPart& wall);
