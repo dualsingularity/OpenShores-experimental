@@ -110,4 +110,4 @@ needs its console, or the design fails finalization.
 * `berth`: `{"type": "berth", "berth": "crew", "at": [x,y,z], "look": [0,1,0]}`; captain, officer, crew, passenger or
   troop. `at` is the middle of a flat marker about 3.3 x 6.6 ft that someone lies on, long side along `look`. It is not
   a bed: draw the bunk as `mesh` parts under it (collision is not needed). Stack bunks at least 2 ft apart. Allow
-  about 1 cubic meter of life support per berth. See `examples/crew-ship.json`.
+  about 1 cubic meter of life support per berth. See `examples/crew-ship.json` (also has crates and a floor hatch for a cargo access room).
