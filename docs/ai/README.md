@@ -2,6 +2,7 @@
 
 * **File → Export for AI** writes the open design as JSON. Refresh obstructions first for a current hull volume.
   `performance` holds the designer's own figures and its errors and warnings (see Sizing system volumes).
+  The format is described in `export-format.md`.
 * **File → Import AI Changes** (offline designer only) adds new parts. One Undo removes the whole import.
 
 ## Import format, version 1

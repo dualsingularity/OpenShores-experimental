@@ -2,6 +2,7 @@
 #ifndef AUAIIMPORT_H
 #define AUAIIMPORT_H
 
+#include <QStringList>
 #include <QByteArray>
 #include <QHash>
 #include <QString>
@@ -23,6 +24,9 @@ namespace AuAiImport
 	// Volumes not named are kept, and unallocated hull volume goes to skeleton, as in the design properties dialog.
 	// Returns false and describes the problem in 'error', leaving the volumes alone, if they do not fit in the hull.
 	bool ApplySystems(const QHash<QString, quint32>& systems, AuScDesign& design, QString& error);
+
+	// Surface effect names, in SURFACE_EFFECT order from EFF_FTLDrive1.
+	QStringList EffectNames();
 }
 
 #endif

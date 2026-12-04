@@ -46,6 +46,18 @@
 #include <QVector>
 #include <cmath>
 
+// Surface effect names, in SURFACE_EFFECT order from EFF_FTLDrive1.
+QStringList AuAiImport::EffectNames()
+{
+	QStringList names = QStringList() << "ftl1" << "ftl2" << "ftl3" << "ftl4" << "lifeSupport" << "maneuverDrive"
+			<< "powerPlant" << "sensor" << "shield";
+	for(int i=1; i<=10; i++)
+		names << QString("transporterPad%1").arg(i);
+	for(int i=1; i<=10; i++)
+		names << QString("weapon%1").arg(i);
+	return names << "capacitor" << "hullFtl";
+}
+
 namespace
 {
 	const int MaxFileBytes = 4 * 1024 * 1024;
@@ -123,18 +135,6 @@ namespace
 	{
 		return QString("bay@%1,%2,%3").arg(operatorLoc.x, 0, 'f', 1).arg(operatorLoc.y, 0, 'f', 1)
 				.arg(operatorLoc.z, 0, 'f', 1);
-	}
-
-	// Surface effect names, in SURFACE_EFFECT order from EFF_FTLDrive1.
-	QStringList EffectNames()
-	{
-		QStringList names = QStringList() << "ftl1" << "ftl2" << "ftl3" << "ftl4" << "lifeSupport" << "maneuverDrive"
-				<< "powerPlant" << "sensor" << "shield";
-		for(int i=1; i<=10; i++)
-			names << QString("transporterPad%1").arg(i);
-		for(int i=1; i<=10; i++)
-			names << QString("weapon%1").arg(i);
-		return names << "capacitor" << "hullFtl";
 	}
 
 	AuPoint Cross(const AuPoint& a, const AuPoint& b)
@@ -1257,10 +1257,10 @@ namespace
 			face.effect = EFF_None;
 			if(f.contains("effect"))
 			{
-				const int index = EffectNames().indexOf(f.value("effect").toString());
+				const int index = AuAiImport::EffectNames().indexOf(f.value("effect").toString());
 				if(index < 0)
 				{
-					error = where + "has an unknown \"effect\"; use one of " + EffectNames().join(", ");
+					error = where + "has an unknown \"effect\"; use one of " + AuAiImport::EffectNames().join(", ");
 					return false;
 				}
 				face.effect = EFF_FTLDrive1 + index;
