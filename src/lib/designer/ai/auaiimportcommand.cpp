@@ -93,7 +93,8 @@ void AuAiExport::RunImportCommand(AuDesignerView* view)
 	AuScParts parts;
 	QString error;
 	QHash<QString, quint32> systems;
-	if(!AuAiImport::FromJson(file.read(5 * 1024 * 1024), parts, error, &systems))
+	QHash<int, AuDesignTex> palette;
+	if(!AuAiImport::FromJson(file.read(5 * 1024 * 1024), parts, error, &systems, &palette))
 	{
 		QMessageBox::warning(view, title, error);
 		return;
@@ -122,7 +123,15 @@ void AuAiExport::RunImportCommand(AuDesignerView* view)
 			return;
 		}
 	}
+	// The palette entries the file names replace those of the design; the others are kept.
+	AuDesignTex texturePalette[SCTEXI_Count];
+	copy->TexturePalette(texturePalette);
+	for(QHash<int, AuDesignTex>::const_iterator ti = palette.constBegin(); ti != palette.constEnd(); ++ti)
+		texturePalette[ti.key()] = ti.value();
 	delete copy;
+
+	if(!palette.isEmpty())
+		auApp->DesignerSetTexturePalette(texturePalette);
 
 	// One call, so that one Undo removes all the imported parts. Undo does not cover design properties.
 	auApp->DesignerAddParts(parts);

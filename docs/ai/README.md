@@ -125,3 +125,14 @@ needs its console, or the design fails finalization.
 * `light`: `{"type": "light", "at": [x,y,z], "color": "#fff1e0", "range": 33}`; add `"aim": [0,1,0]` for a spot. A design holds only one (the headlight).
 * `contrail`: `{"type": "contrail", "at": [x,y,z]}`, an exhaust trail source behind a nozzle.
 * Paint rooms and hulls with a face's `"paint"`. See `examples/finished-ship.json`.
+
+## Textures
+
+* Top-level `"palette"` replaces texture palette entries of the open design, keyed by a face's `"texture"` number (0-14;
+  the palette window numbers them 1-15). An entry is `{"library": "Wall Metal"}` or
+  `{"name": "deck", "png": "<base64>"}`, at most 256 x 256. Entries not named are kept. 1 follows the hull material.
+* A face's `"paint"` covers its texture when opaque; use `"#aarrggbb"` with partial alpha to tint it.
+* A face with `"fit": true` shows one copy of its texture instead of repeating every 8 ft.
+* `"glassTexture"` sets the slot windows take their tint from.
+* Import sets the palette separately from the parts, so Undo of the import may leave it changed. See
+  `examples/textured-ship.json`.

@@ -32,6 +32,8 @@
 #include "auscface.h"
 #include "auscparts.h"
 #include "auscreporthelpers.h"
+#include "audesign.h"
+#include "augleffects.h"
 #include <algorithm>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -638,9 +640,49 @@ namespace
 		return good;
 	}
 
+	// Corners of the faces that asked for "fit", collected while one file is read.
+	QVector<QVector<AuPoint> > fitted;
+
+	bool IsFitted(const AuScFace& face)
+	{
+		AuPoint lo, hi;
+		face.Extents(lo, hi);
+		foreach(const QVector<AuPoint>& points, fitted)
+		{
+			AuPoint a = points[0], b = points[0];
+			foreach(const AuPoint& q, points)
+			{
+				a = AuPoint(std::min(a.x, q.x), std::min(a.y, q.y), std::min(a.z, q.z));
+				b = AuPoint(std::max(b.x, q.x), std::max(b.y, q.y), std::max(b.z, q.z));
+			}
+			if(Length(Sub(a, lo)) < MinEdge && Length(Sub(b, hi)) < MinEdge)
+				return true;
+		}
+		return false;
+	}
+
+	// Stretches one copy of the texture over an upright or level face, by unwrapping it at unit size.
+	void FitTexture(AuScFace& face)
+	{
+		AuPoint lo, hi;
+		face.Extents(lo, hi);
+		const double sx = hi.x - lo.x > MinEdge ? 1 / (hi.x - lo.x) : 1;
+		const double sy = hi.y - lo.y > MinEdge ? 1 / (hi.y - lo.y) : 1;
+		const double sz = hi.z - lo.z > MinEdge ? 1 / (hi.z - lo.z) : 1;
+		AuMatrix4x4 shift, stretch;		// Applied one after the other, so their order is plain.
+		shift.Translate(-lo.x, -lo.y, -lo.z);
+		stretch.Scale(sx, sy, sz);
+		const int axis = std::fabs(face.FaceNormal().z) > 0.99 ? 1 : 2;
+		face.Transform(shift);
+		face.Transform(stretch);
+		face.TextureUnwrap(face.TextureIndex(), 1, true, axis, AuMatrix4x4());
+		face.Transform(stretch.Inverse());
+		face.Transform(shift.Inverse());
+	}
+
 	// A jig cut leaves its linings untextured and smears the textures on the pieces it joins, so map every visible face
 	// afresh once all the cutting is done. Faces keep their palette slots. Stations keep their screens as made.
-	void Retexture(AuScParts& parts)
+	void Retexture(AuScParts& parts, int glassTexture)
 	{
 		for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
 		{
@@ -658,7 +700,10 @@ namespace
 				// Align to the grid, or cut and slanted pieces come out rotated: +Z up the face, or +Y on floors and ceilings.
 				const int axis = std::fabs((*fi)->FaceNormal().z) > 0.99 ? 1 : 2;
 				// Glass gets a plain tint, as on shipped designs: every corner samples the same point of the texture.
-				(*fi)->TextureUnwrap((*fi)->TextureIndex(), glass ? GlassTextureSize : TextureSize, true, axis, AuMatrix4x4());
+				const quint8 tex = glass && glassTexture >= 0 ? quint8(glassTexture) : (*fi)->TextureIndex();
+				(*fi)->TextureUnwrap(tex, glass ? GlassTextureSize : TextureSize, true, axis, AuMatrix4x4());
+				if(!glass && IsFitted(**fi))
+					FitTexture(**fi);
 			}
 			part->SetFaces(faces);
 		}
@@ -669,6 +714,7 @@ namespace
 		QVector<int> v;
 		int texture;
 		QColor paint;			// Optional "paint": "#aarrggbb".
+		bool fit;				// Optional "fit": one copy of the texture covers the face.
 	};
 
 	bool ReadShape(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, RoomRefs& hulls, QString& error)
@@ -731,6 +777,7 @@ namespace
 				error = where + "has a texture slot outside 0 to 14";
 				return false;
 			}
+			face.fit = f.value("fit").toBool(false);
 			if(f.contains("paint"))
 			{
 				face.paint = QColor(f.value("paint").toString());
@@ -863,6 +910,13 @@ namespace
 				face->TextureUnwrap(quint8(faces[i].texture), TextureSize, false, 0, AuMatrix4x4());
 			if(type != "roomVoid" && faces[i].paint.isValid())
 				face->SetPaint(faces[i].paint);
+			if(type != "roomVoid" && faces[i].fit)
+			{
+				QVector<AuPoint> corners;
+				for(int k=0; k<int(p.size()); k++)
+					corners.append(p[k]);
+				fitted.append(corners);
+			}
 			list.AddFace(*face);
 			delete face;
 		}
@@ -1640,6 +1694,52 @@ namespace
 		return AddPart(emitter, obj, parts, error);
 	}
 
+	// "palette": {"3": {"library": "Wall Metal"}, "4": {"name": "deck", "png": base64}}, keyed by face texture number.
+	bool ReadPalette(const QJsonObject& obj, QHash<int, AuDesignTex>& textures, QString& error)
+	{
+		auto plain = [](const QString& s)
+		{
+			return s.toLower().remove(' ').remove('-').remove('_');
+		};
+		for(QJsonObject::const_iterator it = obj.constBegin(); it != obj.constEnd(); ++it)
+		{
+			bool number;
+			const int slot = it.key().toInt(&number);
+			const QJsonObject entry = it.value().toObject();
+			AuDesignTex tex;
+			if(number && slot >= 0 && slot <= 14 && entry.contains("png"))
+			{
+				QImage image;
+				if(image.loadFromData(QByteArray::fromBase64(entry.value("png").toString().toLatin1()), "PNG")
+						&& image.width() <= AuDesignTex::MaxImageDimension()
+						&& image.height() <= AuDesignTex::MaxImageDimension())
+				{
+					tex.SetImage(entry.value("name").toString("ai texture"), image);
+					textures.insert(slot, tex);
+					continue;
+				}
+			}
+			else if(number && slot >= 0 && slot <= 14)
+			{
+				const QString wanted = plain(entry.value("library").toString());
+				quint16 found = 0;
+				for(quint16 id=1; id<=AuTextureLibItem::LibraryTextureCount() && !found; id++)
+					if(plain(AuTextureLibItem::LibraryTextureName(id)) == wanted)
+						found = id;
+				if(found)
+				{
+					tex.SetTexLibId(found);
+					textures.insert(slot, tex);
+					continue;
+				}
+			}
+			error = QString("\"palette\" entry %1 needs a slot from 0 to 14 with a \"library\" texture name, or a "
+					"base64 \"png\" no larger than 256 x 256.").arg(it.key());
+			return false;
+		}
+		return true;
+	}
+
 	bool ReadPart(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, RoomRefs& hulls, QString& error)
 	{
 		const QString type = obj.value("type").toString();
@@ -1676,7 +1776,8 @@ namespace
 	}
 }
 
-bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& error, QHash<QString, quint32>* systems)
+bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& error, QHash<QString, quint32>* systems,
+		QHash<int, AuDesignTex>* palette)
 {
 	if(json.size() > MaxFileBytes)
 	{
@@ -1729,6 +1830,21 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 		error = QString("The file needs 1 to %1 parts.").arg(MaxParts);
 		return false;
 	}
+	QHash<int, AuDesignTex> textures;
+	if(!ReadPalette(root.value("palette").toObject(), textures, error))
+		return false;
+	const int glassTexture = root.value("glassTexture").toInt(-1);
+	if(glassTexture > 14)
+	{
+		error = "\"glassTexture\" is a texture slot from 0 to 14.";
+		return false;
+	}
+	if(!textures.isEmpty() && !palette)
+	{
+		error = "A texture palette cannot be applied here.";
+		return false;
+	}
+	fitted.clear();
 	RoomRefs rooms, hulls;
 	for(int i=0; i<array.size(); i++)
 	{
@@ -1739,7 +1855,9 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 			return false;
 		}
 	}
-	Retexture(parts);
+	Retexture(parts, glassTexture);
+	if(palette)
+		*palette = textures;
 	if(systems)
 		*systems = volumes;
 	return true;
