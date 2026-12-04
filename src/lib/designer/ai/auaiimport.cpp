@@ -79,6 +79,7 @@ namespace
 	// Crew climb until their middle is within 1 ft of a ladder end, then stand. A person's middle is about 3.3 ft up, so
 	// the ends must be that high, and the top higher still or their feet are left inside the hatch.
 	const double LadderFoot = 3.5;			// Feet the ladder path starts above the lower floor.
+	const double RunwayMarker = 40;			// Feet. Default length of the recovery runway part, and twice its width.
 	const double LadderHead = 4.5;			// Feet the ladder path ends above the upper floor.
 	const double LadderUnder = 3.9;			// Feet below the upper floor where the ladder is first jointed,
 	const double LadderOver = 1;			// and feet above it where it is jointed again.
@@ -2974,14 +2975,28 @@ namespace
 		return true;
 	}
 
-	// A recovery runway. "at" is its terminating end inside the ship, and it runs 500 m from there toward "look".
+	// A recovery runway. "at" is its terminating end inside the ship, and it runs toward "look". The game takes only that
+	// end and the direction from the part, and always uses a 500 m runway, so the part itself is drawn small.
 	bool ReadLandingSystem(const QJsonObject& obj, AuScParts& parts, QString& error)
 	{
 		AuPoint at, look;
 		if(!ReadPlacement(obj, at, look, error))
 			return false;
 		AuScSpaceVehicleLandingSystem system;
-		system.MakeIcon(at, float(std::atan2(-look.x, look.y)), AuMatrix4x4());
+		const double length = obj.value("length").toDouble(RunwayMarker);
+		const double width = obj.value("width").toDouble(RunwayMarker / 2);
+		if(length < 5 || width < 5 || length > system.IconFore() || width > system.IconLeft() + system.IconRight())
+		{
+			error = "needs \"length\" and \"width\" of at least 5 ft, no bigger than the designer's own runway";
+			return false;
+		}
+		// As AuScIcon::MakeIcon, with the terminating end of the face kept on "at".
+		AuMatrix4x4 plane;
+		plane.Translate(at);
+		plane.RotateZ(std::atan2(-look.x, look.y));
+		system.MakeScreen(AuPoint(-width / 2, 0), AuPoint(width / 2, length), AuMatrix4x4());
+		system.Transform(plane);
+		system.SetFaceOpacity(.95f);
 		return AddPart(system, obj, parts, error);
 	}
 

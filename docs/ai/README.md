@@ -114,8 +114,11 @@ parking spots, vehicle spots and launch pads must not overlap.
   the ship that vehicles are thrown to. A `hullDoor` that the straight line from the pad to `exit` passes through
   becomes its launch tube door, which opens for a launch. When closed it must block that line, so put `exit` high
   enough that the line clears the 0.2 ft door sill.
-* `{"type": "landingSystem", "at": [x,y,z], "look": [0,-1,0]}`: a recovery runway. `at` is its terminating end,
-  usually inside the hangar, and it runs 1640 ft (500 m) toward `look`, 66 ft wide, well outside a small ship.
+* `{"type": "landingSystem", "at": [x,y,z], "look": [0,-1,0], "length": 40, "width": 20}`: a recovery runway. `at` is
+  its terminating end, usually inside the hangar, and it runs toward `look`. The game uses only that end and the
+  direction, and its runway is always 1640 ft (500 m) long, so the part is drawn small; `length` and `width` change
+  only how big it is in the designer. If you resize one by hand, keep the middle of the terminating edge where it is:
+  scaling about the center moves where vehicles are caught.
 * `{"type": "landingGear", "boxes": [{"min", "max", "paint"}], "pivot": [x,y,z], "axis": [1,0,0], "fold": -90,
   "steps": 4}`: one leg made of boxes, drawn extended. It swings `fold` degrees about the hinge to retract, with
   `steps` (0 to 9) shapes in between. The retracted shape is empty unless `"showRetracted": true`. Make one entry
