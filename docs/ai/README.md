@@ -138,3 +138,4 @@ needs its console, or the design fails finalization.
   `examples/textured-ship.json`.
 * `"hullWrap": "long"` lays hull textures in rows that follow each face's lower fore-and-aft edge, so sloped faces
   agree with their neighbours. Without it each face lines its texture up with straight up.
+* A `door` or `hullDoor` may name a `"texture"` slot: one copy of that texture covers each side of the door.

@@ -62,6 +62,9 @@ namespace
 	const double MaxDoorThickness = 4;		// Feet.
 	const double MinWindowSize = 0.5;		// Feet.
 	const double GlassTextureSize = 1e12;	// So large that glass shows no pattern.
+
+	// Doors given their own "texture": part id and slot.
+	QHash<quint16, int> doorTextures;
 	const double HullVoidInset = 1;			// Feet inside the sides of a hull doorway.
 	const double HullVoidReach = 4.6;		// Feet the hull void extends beyond a hull door, as on shipped designs.
 	const double BunkSpacing = 2;		// Least height between one berth and another above it.
@@ -501,6 +504,16 @@ namespace
 					"start at floor level and stay below the ceiling";
 			return false;
 		}
+		if(obj.contains("texture"))
+		{
+			const int slot = obj.value("texture").toInt(-1);
+			if(slot < 0 || slot > 14)
+			{
+				error = "has a texture slot outside 0 to 14";
+				return false;
+			}
+			doorTextures.insert(doorId, slot);
+		}
 		AuScPart* door = parts.value(doorId);
 		door->SetGroupName(obj.value("group").toString().left(64));
 		if(toHull)
@@ -663,10 +676,8 @@ namespace
 	}
 
 	// Stretches one copy of the texture over an upright or level face, by unwrapping it at unit size.
-	void FitTexture(AuScFace& face)
+	void FitTexture(AuScFace& face, const AuPoint& lo, const AuPoint& hi)
 	{
-		AuPoint lo, hi;
-		face.Extents(lo, hi);
 		const double sx = hi.x - lo.x > MinEdge ? 1 / (hi.x - lo.x) : 1;
 		const double sy = hi.y - lo.y > MinEdge ? 1 / (hi.y - lo.y) : 1;
 		const double sz = hi.z - lo.z > MinEdge ? 1 / (hi.z - lo.z) : 1;
@@ -754,6 +765,33 @@ namespace
 		return false;
 	}
 
+	// Gives each of those doors one copy of its texture over each side of the whole door, however many faces the cut made of it, and the
+	// ordinary repeat on its edges. Any paint the faces took from the walls is removed.
+	void TextureDoors(AuScParts& parts)
+	{
+		for(QHash<quint16, int>::const_iterator di = doorTextures.constBegin(); di != doorTextures.constEnd(); ++di)
+		{
+			AuScPart* door = parts.value(di.key());
+			AuScFaceList faces;
+			door->Faces(faces);
+			if(faces.empty())
+				continue;
+			AuPoint lo, hi;
+			faces.Extents(lo, hi);
+			const bool throughX = hi.x - lo.x < hi.y - lo.y;
+			for(AuScFaceList::iterator fi = faces.begin(); fi != faces.end(); ++fi)
+			{
+				const AuPoint n = (*fi)->FaceNormal();
+				const quint8 tex = quint8(di.value());
+				(*fi)->SetPaint(QColor(0, 0, 0, 0));
+				(*fi)->TextureUnwrap(tex, TextureSize, true, std::fabs(n.z) > 0.99 ? 1 : 2, AuMatrix4x4());
+				if(std::fabs(throughX ? n.x : n.y) > 0.9)
+					FitTexture(**fi, lo, hi);
+			}
+			door->SetFaces(faces);
+		}
+	}
+
 	// A jig cut leaves its linings untextured and smears the textures on the pieces it joins, so map every visible face
 	// afresh once all the cutting is done. Faces keep their palette slots. Stations keep their screens as made.
 	void Retexture(AuScParts& parts, int glassTexture)
@@ -777,7 +815,11 @@ namespace
 				const quint8 tex = glass && glassTexture >= 0 ? quint8(glassTexture) : (*fi)->TextureIndex();
 				(*fi)->TextureUnwrap(tex, glass ? GlassTextureSize : TextureSize, true, axis, AuMatrix4x4());
 				if(!glass && IsFitted(**fi))
-					FitTexture(**fi);
+				{
+					AuPoint lo, hi;
+					(*fi)->Extents(lo, hi);
+					FitTexture(**fi, lo, hi);
+				}
 				else if(part->IsHullMesh())
 					ApplyLongWrap(**fi);
 			}
@@ -1929,6 +1971,7 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 	}
 	fitted.clear();
 	longWraps.clear();
+	doorTextures.clear();
 	const QString hullWrap = root.value("hullWrap").toString();
 	if(!hullWrap.isEmpty() && hullWrap != "long")
 	{
@@ -1947,6 +1990,7 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 		}
 	}
 	Retexture(parts, glassTexture);
+	TextureDoors(parts);
 	if(palette)
 		*palette = textures;
 	if(systems)
