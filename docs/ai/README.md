@@ -152,3 +152,23 @@ needs its console, or the design fails finalization.
 * A file with any `walkPath` is rejected unless all paths, door paths included, form one network.
 * A straight line within one room void needs no path, so berths and stations only need a path end in sight in the same
   room. Crew beyond the number of stations wait in their quarters.
+
+## Weapons, medical, transporters and troops
+
+* `console`, `deskStation` and `station` also take `"station": "weapon"`, `"medic"`, `"transporter"` or
+  `"powerRelay"` (`deskStation` and `station` as well as the helm, navigator and command).
+* `weapon`: `"bay"` (energy, ballistic, launcher, deployment, tractorBeam, atmosphereCondenser, particleCollector,
+  prospector, siphon or wildcatter), `"emit": [x,y,z]` (outside the hull, where it fires from), `"effect": 1-10`,
+  `"volume"` (cubic meters of the bay, taken from the hull like `"systems"`) and an optional `"ref"`. Needs sensors.
+  A weapon's service panel is `{"type": "panel", "system": "weapon", "station": "<ref>", ...}`.
+* `medic`: `"unit"` (surgery, genetics or cybernetics) and `"patient": {"pose": "lie", "at": [x,y,z], "look":
+  [0,1,0]}`; pose lie, sit or stand. When lying, `at` is on the bed top and `look` points toward the head.
+* `transporter`: `"carries"` (personnel or vehicle), `"pads": [[x,y,z], ...]` and `"effect": 1-10`. One per room void.
+* `troopPost`: `{"type": "troopPost", "at": [x,y,z], "look": [0,1,0], "stance": "stand"}` (or sit).
+* `podBay`: `{"type": "podBay", "at": [x,y,z], "look": [0,1,0]}`, about 16.4 ft square, inside a room void. The game
+  does not use pod bays yet.
+* A face's `"effect"` marks it to animate with a system: weapon1-weapon10 (a weapon station's `"effect"` number),
+  transporterPad1-transporterPad10, ftl1-ftl4, lifeSupport, maneuverDrive, powerPlant, sensor, shield, capacitor or
+  hullFtl.
+
+See `examples/stage1-stations-ship.json`, a plain box ship for testing these.

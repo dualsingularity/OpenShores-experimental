@@ -18,6 +18,8 @@
 // out through the hull. It also gets a hull void linked to its open state, which makes it a hull door.
 // "window" is {"type":"window", "walls":["room","hullOrRoom"], "through":"x", "min":[x,y,z], "max":[x,y,z]}. The box is a window
 // jig cut through both walls with the designer's own jig cut. "through" is the axis the box passes along.
+// Weapon, medic, transporter and power relay stations, "troopPost", "podBay" and face "effect" are described in
+// docs/ai/README.md.
 // "console" is {"type":"console", "station":"helm"|"navigator"|"command", "at":[x,y,z], "look":[x,y,0]}: a swivel
 // console with its chair, standing on the floor at "at", facing "look" (default front; a helm must face front).
 // "panel" is {"system":"maneuverDrive"|"powerPlant"|"capacitor"|"lifeSupport", "center":[on the wall], "facing":[x,y,0]}.
@@ -75,6 +77,27 @@ namespace
 	const double HullPathReach = 1.5;		// Feet the walk path extends beyond a hull door.
 
 	typedef QHash<QString, quint16> RoomRefs;	// "ref" name to part id.
+	QHash<QString, quint16> weaponRefs;			// "ref" name of a weapon station to part id.
+	QHash<QString, quint32> bayVolumes;			// Weapon bay volumes, keyed by BayKey() of their stations.
+
+	// Weapon bay volumes are stored against part ids, which change on import, so they travel keyed by position.
+	QString BayKey(const AuPoint& operatorLoc)
+	{
+		return QString("bay@%1,%2,%3").arg(operatorLoc.x, 0, 'f', 1).arg(operatorLoc.y, 0, 'f', 1)
+				.arg(operatorLoc.z, 0, 'f', 1);
+	}
+
+	// Surface effect names, in SURFACE_EFFECT order from EFF_FTLDrive1.
+	QStringList EffectNames()
+	{
+		QStringList names = QStringList() << "ftl1" << "ftl2" << "ftl3" << "ftl4" << "lifeSupport" << "maneuverDrive"
+				<< "powerPlant" << "sensor" << "shield";
+		for(int i=1; i<=10; i++)
+			names << QString("transporterPad%1").arg(i);
+		for(int i=1; i<=10; i++)
+			names << QString("weapon%1").arg(i);
+		return names << "capacitor" << "hullFtl";
+	}
 
 	AuPoint Cross(const AuPoint& a, const AuPoint& b)
 	{
@@ -193,7 +216,7 @@ namespace
 	}
 
 	// A swivel console with its own chair, placed on the floor like the designer's console commands do.
-	bool AddConsole(AuScConsole& console, const QJsonObject& obj, const AuPoint& at, const AuPoint& look,
+	quint16 AddConsole(AuScConsole& console, const QJsonObject& obj, const AuPoint& at, const AuPoint& look,
 			AuScParts& parts, QString& error)
 	{
 		// At zero rotation a console faces the bow (+y).
@@ -229,6 +252,134 @@ namespace
 			return false;
 		}
 		return AddPart(console, obj, parts, error);
+	}
+
+	bool ReadEffectNumber(const QJsonObject& obj, int& which, QString& error)
+	{
+		const double n = obj.value("effect").toDouble(1);
+		if(n < 1 || n > 10 || n != std::floor(n))
+		{
+			error = "needs \"effect\", the number 1 to 10 of the surface effect it animates";
+			return false;
+		}
+		which = int(n) - 1;
+		return true;
+	}
+
+	// A weapon station and the type of bay it works.
+	template<class T> bool EquipWeapon(T& part, const QJsonObject& obj, QString& error)
+	{
+		const QStringList names = QStringList() << "energy" << "ballistic" << "launcher" << "deployment" << "tractorBeam"
+				<< "atmosphereCondenser" << "particleCollector" << "prospector" << "siphon" << "wildcatter";
+		const COMMODITYID modules[] = { CID_EnergyWeaponBayModule, CID_BallisticWeaponBayModule,
+				CID_WeaponLauncherBayModule, CID_WeaponDeploymentBayModule, CID_TractorBeamBayModule,
+				CID_AtmosphereCondenserBayModule, CID_ParticleCollectorBayModule, CID_ProspectorBayModule,
+				CID_SiphonBayModule, CID_WildcatterBayModule };
+		const int bay = names.indexOf(obj.value("bay").toString());
+		if(bay < 0)
+		{
+			error = "needs \"bay\": " + names.join(", ");
+			return false;
+		}
+		AuPoint fire;
+		if(!ReadPoint(obj.value("emit"), fire))
+		{
+			error = "needs \"emit\", the point outside the hull that the weapon fires from";
+			return false;
+		}
+		int which = 0;
+		if(!ReadEffectNumber(obj, which, error))
+			return false;
+		part.SetModule(modules[bay]);
+		part.SetWhichEffect(which);
+		part.SetEmitLoc(fire);
+		return true;
+	}
+
+	template<class T> bool EquipMedic(T& part, const QJsonObject& obj, QString& error)
+	{
+		const QString unit = obj.value("unit").toString("surgery");
+		if(unit != "surgery" && unit != "genetics" && unit != "cybernetics")
+		{
+			error = "needs \"unit\": surgery, genetics or cybernetics";
+			return false;
+		}
+		const QJsonObject patient = obj.value("patient").toObject();
+		const QString pose = patient.value("pose").toString("lie");
+		AuPoint at, look;
+		if(!ReadPoint(patient.value("at"), at) || !ReadPoint(patient.value("look"), look) || Length(look) < MinEdge
+				|| std::fabs(look.z) > MinEdge || (pose != "lie" && pose != "sit" && pose != "stand"))
+		{
+			error = "needs \"patient\": {\"pose\": lie, sit or stand, \"at\": where they are, \"look\": a level direction, "
+					"toward the head when lying}";
+			return false;
+		}
+		const double len = Length(look);
+		const AuPoint toward(at.x + look.x/len*FeetPerMeter(), at.y + look.y/len*FeetPerMeter(), at.z);
+		part.SetModule(unit == "genetics" ? CID_GeneticsMedicalModule
+				: unit == "cybernetics" ? CID_CyberneticsMedicalModule : CID_SurgeryMedicalModule);
+		part.SetPatient(pose == "lie" ? AuScPart::Patient_Prone : pose == "sit" ? AuScPart::Patient_Sit
+				: AuScPart::Patient_Stand, at, toward);
+		return true;
+	}
+
+	template<class T> bool EquipTransporter(T& part, const QJsonObject& obj, QString& error)
+	{
+		const QString carries = obj.value("carries").toString("personnel");
+		if(carries != "personnel" && carries != "vehicle")
+		{
+			error = "needs \"carries\": personnel or vehicle";
+			return false;
+		}
+		const QJsonArray list = obj.value("pads").toArray();
+		AuPointArray pads;
+		for(int i=0; i<list.size() && i<=255; i++)
+		{
+			AuPoint p;
+			if(!ReadPoint(list[i], p))
+				break;
+			pads.append(p);
+		}
+		if(list.isEmpty() || list.size() > 255 || pads.size() != list.size())
+		{
+			error = "needs \"pads\", 1 to 255 points on the floor where people are beamed";
+			return false;
+		}
+		int which = 0;
+		if(!ReadEffectNumber(obj, which, error))
+			return false;
+		part.SetModule(carries == "vehicle" ? CID_VehicleTransporterModule : CID_PersonnelTransporterModule);
+		part.SetPadLocs(pads);
+		part.SetWhichEffect(which);
+		return true;
+	}
+
+	// Records the "ref" and bay volume of a weapon station that has just been added.
+	bool NoteWeapon(quint16 id, const AuScPart& part, const QJsonObject& obj, QString& error)
+	{
+		if(!id)
+			return false;
+		const double volume = obj.value("volume").toDouble(-1);
+		if(volume < 1 || volume > 1e9 || volume != std::floor(volume))
+		{
+			error = "needs \"volume\", the whole cubic meters of its weapon bay";
+			return false;
+		}
+		if(bayVolumes.contains(BayKey(part.OperatorLoc())))
+		{
+			error = "has its operator in the same place as another weapon station's";
+			return false;
+		}
+		bayVolumes.insert(BayKey(part.OperatorLoc()), quint32(volume));
+		const QString ref = obj.value("ref").toString();
+		if(weaponRefs.contains(ref))
+		{
+			error = "reuses the \"ref\" of an earlier weapon station";
+			return false;
+		}
+		if(!ref.isEmpty())
+			weaponRefs.insert(ref, id);
+		return true;
 	}
 
 	bool ReadConsole(const QJsonObject& obj, AuScParts& parts, QString& error)
@@ -294,7 +445,30 @@ namespace
 			console.SetModule(CID_Warp1FTLDriveModule);
 			return AddConsole(console, obj, at, look, parts, error);
 		}
-		error = "needs \"station\": helm, navigator, command, engineer, sensor or shield";
+		if(station == "weapon")
+		{
+			AuScConsoleFireControl console;
+			if(!EquipWeapon(console, obj, error))
+				return false;
+			const quint16 id = AddConsole(console, obj, at, look, parts, error);
+			return id && NoteWeapon(id, *parts.value(id), obj, error);
+		}
+		if(station == "medic")
+		{
+			AuScConsoleMedic console;
+			return EquipMedic(console, obj, error) && AddConsole(console, obj, at, look, parts, error);
+		}
+		if(station == "transporter")
+		{
+			AuScConsoleTransporter console;
+			return EquipTransporter(console, obj, error) && AddConsole(console, obj, at, look, parts, error);
+		}
+		if(station == "powerRelay")
+		{
+			AuScConsolePowerRelay console;
+			return AddConsole(console, obj, at, look, parts, error);
+		}
+		error = "needs \"station\": helm, navigator, command, engineer, sensor, shield, weapon, medic, transporter or powerRelay";
 		return false;
 	}
 
@@ -955,6 +1129,7 @@ namespace
 		QColor paint;			// Optional "paint": "#aarrggbb".
 		bool fit;				// Optional "fit": one copy of the texture covers the face.
 		double glow;			// Optional "selfIllumination": 0 lit naturally, 1 fully self lit.
+		int effect;				// Optional "effect": a SURFACE_EFFECT.
 	};
 
 	bool ReadShape(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, RoomRefs& hulls, QString& error)
@@ -1018,6 +1193,17 @@ namespace
 				return false;
 			}
 			face.fit = f.value("fit").toBool(false);
+			face.effect = EFF_None;
+			if(f.contains("effect"))
+			{
+				const int index = EffectNames().indexOf(f.value("effect").toString());
+				if(index < 0)
+				{
+					error = where + "has an unknown \"effect\"; use one of " + EffectNames().join(", ");
+					return false;
+				}
+				face.effect = EFF_FTLDrive1 + index;
+			}
 			face.glow = f.value("selfIllumination").toDouble(-1);
 			if(!f.contains("selfIllumination"))
 				face.glow = 0;
@@ -1161,6 +1347,8 @@ namespace
 				face->SetPaint(faces[i].paint);
 			if(type != "roomVoid" && faces[i].glow > 0)
 				face->SetSelfIllumination(float(faces[i].glow));
+			if(type != "roomVoid" && faces[i].effect != EFF_None)
+				face->SetEffect(SURFACE_EFFECT(faces[i].effect));
 			if(type != "roomVoid" && faces[i].fit)
 			{
 				QVector<AuPoint> corners;
@@ -1281,6 +1469,10 @@ namespace
 		AuScStationHelm helm;
 		AuScStationNavigator navigator;
 		AuScStationCommand command;
+		AuScStationFireControl weapon;
+		AuScStationMedic medic;
+		AuScStationTransporter transporter;
+		AuScStationPowerRelay relay;
 		AuScStation* part = 0;
 		const QString station = obj.value("station").toString();
 		if(station == "helm")
@@ -1289,9 +1481,18 @@ namespace
 			part = &navigator;
 		else if(station == "command")
 			part = &command;
+		else if(station == "weapon" && EquipWeapon(weapon, obj, error))
+			part = &weapon;
+		else if(station == "medic" && EquipMedic(medic, obj, error))
+			part = &medic;
+		else if(station == "transporter" && EquipTransporter(transporter, obj, error))
+			part = &transporter;
+		else if(station == "powerRelay")
+			part = &relay;
 		else
 		{
-			error = "needs \"station\": helm, navigator or command";
+			if(error.isEmpty())
+				error = "needs \"station\": helm, navigator, command, weapon, medic, transporter or powerRelay";
 			return false;
 		}
 		if(part == &helm && look.y < 1 - MinEdge)
@@ -1301,7 +1502,10 @@ namespace
 		}
 		const AuPoint seat(at.x, at.y, at.z + AuStation::SeatHeight());
 		part->MakeStation(AuScStation::Operator_Sit, seat, seat, corner1, corner2, screenPlane);
-		return AddPart(*part, obj, parts, error);
+		const quint16 id = AddPart(*part, obj, parts, error);
+		if(part == &weapon)
+			return id && NoteWeapon(id, *parts.value(id), obj, error);
+		return id;
 	}
 
 	// A desk station: a screen and operator position, with a desk shaped to carry the screen and a stool. The shapes
@@ -1535,6 +1739,7 @@ namespace
 		AuScPanelFTLDrive ftl;
 		AuScPanelSensor sensor;
 		AuScPanelShield shield;
+		AuScPanelWeapon weapon;
 		AuScScreen* panel = 0;
 		const QString system = obj.value("system").toString();
 		if(system == "maneuverDrive")
@@ -1564,9 +1769,20 @@ namespace
 			ftl.SetAssociatedPart(engineer, 0);
 			panel = &ftl;
 		}
+		else if(system == "weapon")
+		{
+			const quint16 station = weaponRefs.value(obj.value("station").toString());
+			if(!station)
+			{
+				error = "needs \"station\", the \"ref\" of a weapon station listed before it";
+				return false;
+			}
+			weapon.SetAssociatedPart(station, 0);
+			panel = &weapon;
+		}
 		else
 		{
-			error = "needs \"system\": ftlDrive, maneuverDrive, powerPlant, capacitor, lifeSupport, sensor or shield";
+			error = "needs \"system\": ftlDrive, weapon, maneuverDrive, powerPlant, capacitor, lifeSupport, sensor or shield";
 			return false;
 		}
 
@@ -1681,6 +1897,61 @@ namespace
 			return false;
 		}
 		return AddPart(*berth, obj, parts, error);
+	}
+
+	// A flat marker (troop post or pod bay) that must lie wholly inside a room void.
+	bool AddMarker(AuScIcon& icon, const QJsonObject& obj, const AuPoint& at, const AuPoint& look, AuScParts& parts,
+			QString& error)
+	{
+		icon.MakeIcon(at, float(std::atan2(-look.x, look.y)), AuMatrix4x4());
+		AuPoint lo, hi;
+		if(!icon.ModelExtents(lo, hi))
+		{
+			error = "could not be made";
+			return false;
+		}
+		bool anyVoid = false, inVoid = false;
+		for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
+		{
+			AuPoint min, max;
+			if(!(*pi)->IsRoomVoid() || (*pi)->AssociatedPartId() || !(*pi)->ModelExtents(min, max))
+				continue;
+			anyVoid = true;
+			inVoid = inVoid || (lo.x > min.x - MinEdge && hi.x < max.x + MinEdge && lo.y > min.y - MinEdge
+					&& hi.y < max.y + MinEdge && at.z > min.z - MinEdge && at.z < max.z - 1);
+		}
+		if(anyVoid && !inVoid)
+		{
+			error = QString("must lie wholly inside a room void listed before it, %1 x %2 ft")
+					.arg(hi.x - lo.x, 0, 'f', 1).arg(hi.y - lo.y, 0, 'f', 1);
+			return false;
+		}
+		return AddPart(icon, obj, parts, error);
+	}
+
+	bool ReadTroopPost(const QJsonObject& obj, AuScParts& parts, QString& error)
+	{
+		AuPoint at, look;
+		if(!ReadPlacement(obj, at, look, error))
+			return false;
+		const QString stance = obj.value("stance").toString("stand");
+		if(stance != "stand" && stance != "sit")
+		{
+			error = "needs \"stance\": stand or sit";
+			return false;
+		}
+		AuScTroopPost post;
+		post.SetPosition(stance == "sit" ? AuScPost::Occupant_Sit : AuScPost::Occupant_Stand);
+		return AddMarker(post, obj, at, look, parts, error);
+	}
+
+	bool ReadPodBay(const QJsonObject& obj, AuScParts& parts, QString& error)
+	{
+		AuPoint at, look;
+		if(!ReadPlacement(obj, at, look, error))
+			return false;
+		AuScPodBay pod;
+		return AddMarker(pod, obj, at, look, parts, error);
 	}
 
 	// The faces of a turret's "base" or "gun", given like a mesh's "vertices" and "faces".
@@ -2091,6 +2362,10 @@ namespace
 			return ReadTurret(obj, parts, error);
 		if(type == "berth")
 			return ReadBerth(obj, parts, error);
+		if(type == "troopPost")
+			return ReadTroopPost(obj, parts, error);
+		if(type == "podBay")
+			return ReadPodBay(obj, parts, error);
 		if(type == "panel")
 			return ReadPanel(obj, parts, error);
 		if(type == "station")
@@ -2105,7 +2380,7 @@ namespace
 			return ReadDoor(obj, parts, rooms, hulls, type == "hullDoor", error);
 		if(type == "window")
 			return ReadWindow(obj, parts, rooms, hulls, error);
-		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor, window, console, deskStation, station, panel, berth, turret, decal, lens, light, contrail or walkPath";
+		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor, window, console, deskStation, station, panel, berth, troopPost, podBay, turret, decal, lens, light, contrail or walkPath";
 		return false;
 	}
 }
@@ -2181,6 +2456,8 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 	fitted.clear();
 	longWraps.clear();
 	doorTextures.clear();
+	weaponRefs.clear();
+	bayVolumes.clear();
 	const QString hullWrap = root.value("hullWrap").toString();
 	if(!hullWrap.isEmpty() && hullWrap != "long")
 	{
@@ -2200,6 +2477,13 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 	}
 	if(!JoinWalkPaths(parts, error))
 		return false;
+	if(!bayVolumes.isEmpty() && !systems)
+	{
+		error = "Weapon bay volumes cannot be applied here.";
+		return false;
+	}
+	for(QHash<QString, quint32>::const_iterator bi = bayVolumes.constBegin(); bi != bayVolumes.constEnd(); ++bi)
+		volumes.insert(bi.key(), bi.value());
 	Retexture(parts, glassTexture);
 	TextureDoors(parts);
 	if(palette)
@@ -2234,8 +2518,18 @@ bool AuAiImport::ApplySystems(const QHash<QString, quint32>& systems, AuScDesign
 		return false;
 	}
 	const quint32 ftl = volume("ftlDrive", design.FTLDriveVolume());
+	QHash<quint16, quint32> newBays;
+	for(QSet<quint16>::const_iterator bi = bays.cbegin(); bi != bays.cend(); ++bi)
+	{
+		const QString key = BayKey(design.Parts().value(*bi)->OperatorLoc());
+		if(systems.contains(key))
+			newBays.insert(*bi, systems.value(key));
+	}
+	quint64 bayTotal = design.BayVolume();
+	for(QHash<quint16, quint32>::const_iterator bi = newBays.constBegin(); bi != newBays.constEnd(); ++bi)
+		bayTotal += quint64(bi.value()) - design.BayVolume(bi.key());
 	const quint64 used = quint64(maneuver) + power + capacitor + fuel + life + hold + design.ArmorVolume()
-			+ design.BayVolume() + cryo + ftl + sensor + shield;
+			+ bayTotal + cryo + ftl + sensor + shield;
 	if(used > design.HullVolume())
 	{
 		error = QString("The systems need %1 cubic meters but the hull holds %2.").arg(used).arg(design.HullVolume());
@@ -2245,6 +2539,8 @@ bool AuAiImport::ApplySystems(const QHash<QString, quint32>& systems, AuScDesign
 		design.SetStructure(SPACECRAFT_STRUCTURE(systems.value("structure")));
 	if(systems.contains("ftlDrive"))
 		design.SetFTLDriveVolume(*drives.cbegin(), ftl);
+	for(QHash<quint16, quint32>::const_iterator bi = newBays.constBegin(); bi != newBays.constEnd(); ++bi)
+		design.SetBayVolume(bi.key(), bi.value());
 	design.SetManeuverDriveVolume(maneuver);
 	design.SetPowerPlantVolume(power);
 	design.SetCapacitorVolume(capacitor);
