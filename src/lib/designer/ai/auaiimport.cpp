@@ -445,23 +445,25 @@ namespace
 			console.SetModule(CID_Warp1FTLDriveModule);
 			return AddConsole(console, obj, at, look, parts, error);
 		}
+		// Emit points, patients and pads are set on the console after it is in place: placing it moves any it already has.
 		if(station == "weapon")
 		{
 			AuScConsoleFireControl console;
-			if(!EquipWeapon(console, obj, error))
-				return false;
 			const quint16 id = AddConsole(console, obj, at, look, parts, error);
-			return id && NoteWeapon(id, *parts.value(id), obj, error);
+			return id && EquipWeapon(*static_cast<AuScConsoleFireControl*>(parts.value(id)), obj, error)
+					&& NoteWeapon(id, *parts.value(id), obj, error);
 		}
 		if(station == "medic")
 		{
 			AuScConsoleMedic console;
-			return EquipMedic(console, obj, error) && AddConsole(console, obj, at, look, parts, error);
+			const quint16 id = AddConsole(console, obj, at, look, parts, error);
+			return id && EquipMedic(*static_cast<AuScConsoleMedic*>(parts.value(id)), obj, error);
 		}
 		if(station == "transporter")
 		{
 			AuScConsoleTransporter console;
-			return EquipTransporter(console, obj, error) && AddConsole(console, obj, at, look, parts, error);
+			const quint16 id = AddConsole(console, obj, at, look, parts, error);
+			return id && EquipTransporter(*static_cast<AuScConsoleTransporter*>(parts.value(id)), obj, error);
 		}
 		if(station == "powerRelay")
 		{
