@@ -134,9 +134,15 @@ See `examples/stage3-hangar-ship.json`.
 ## Fittings
 
 * `{"type": "statusPanel", "panel": "alert", "center": [x,y,z], "facing": [1,0,0]}`: a wall screen placed like a
-  service `panel`. `panel` is alert (3 x 2 ft, has the siren), lifeSupport (3 x 2), mission (4 x 3) or worldMap
-  (8 x 4); `width` and `height` may be 0.5 to 16 ft. lifeSupport also needs `"room"`: the `ref` of a `roomVoid` listed
-  earlier that has a `group`, which names the room it reports on.
+  service `panel`. `panel` is alert (has the siren), lifeSupport (3 x 2 ft), mission or worldMap (8 x 4).
+  * alert is just an indicator light, so shape it to suit the ship: `width` and `height` of 0.1 to 60 and 30 ft, such
+    as a thin strip, or instead of `center`, `width` and `height` give four `corners` on the wall of any convex
+    four-cornered shape, counter-clockwise from the front starting bottom left. Use as many as you like.
+  * mission is filled with text laid out for a picture four times as wide as it is tall: 8 x 2 by default, and the
+    height defaults to a quarter of the `width`. Keep that shape.
+  * Others take `width` and `height` of 0.5 to 16 ft.
+  * lifeSupport also needs `"room"`: the `ref` of a `roomVoid` listed earlier that has a `group`, which names the room
+    it reports on.
 * `{"type": "berthName", "berth": "b1", "center", "facing", "width": 2, "height": 0.5}`: the name plate of the
   `berth` with that `ref`.
 * `{"type": "customDecal", "center", "facing", "width", "height", "texture": 10}`: one upright copy of a palette
@@ -144,8 +150,8 @@ See `examples/stage3-hangar-ship.json`.
 * `{"type": "camera", "at": [x,y,z]}`: a remote camera. The viewer looks around freely from that point, so keep it
   about 3 ft clear of surfaces. The controls are Remote Camera On/Off (Home) and Next (Page Up) at stations that offer
   them, such as the command station.
-* `{"type": "gameTable", "at": [x,y,z], "look": [0,1,0]}`: a 13 ft square, inside a room void, with seats 4 ft out
-  and 4 ft across from its middle. Draw the table and stools as `mesh` parts.
+* `{"type": "gameTable", "at": [x,y,z], "look": [0,1,0]}`: the game draws the table and its four chairs itself, so add
+  no furniture for it. Keep a 13 ft square clear around `at`, inside a room void.
 
 See `examples/stage4-fittings-ship.json`.
 

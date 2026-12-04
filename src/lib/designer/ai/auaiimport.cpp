@@ -1777,8 +1777,58 @@ namespace
 	}
 
 	// A service panel flat on a wall, facing into a room.
-	bool ReadPanel(const QJsonObject& obj, AuScParts& parts, QString& error)
+	// An alert light may be any convex four-cornered shape. "corners" are on the surface, counter-clockwise as seen from
+	// the front, starting bottom left. Sets "center", "width" and "height" to the upright rectangle around them.
+	bool ReadAlertCorners(QJsonObject& obj, AuPoint corners[4], QString& error)
 	{
+		const QJsonArray list = obj.value("corners").toArray();
+		AuPoint facing;
+		bool good = list.size() == 4 && ReadPoint(obj.value("facing"), facing) && std::fabs(facing.z) <= MinEdge
+				&& Length(facing) >= MinEdge;
+		for(int i=0; good && i<4; i++)
+			good = ReadPoint(list[i], corners[i]);
+		if(good)
+		{
+			const double len = Length(facing);
+			facing = AuPoint(facing.x / len, facing.y / len, 0);
+			for(int i=0; good && i<4; i++)
+			{
+				const AuPoint a = Sub(corners[(i+1)%4], corners[i]), b = Sub(corners[(i+2)%4], corners[(i+1)%4]);
+				good = std::fabs(Dot(Sub(corners[i], corners[0]), facing)) <= FlatTolerance
+						&& Length(a) >= MinEdge && Dot(Cross(a, b), facing) > 1e-4;
+			}
+		}
+		if(!good)
+		{
+			error = "needs a level \"facing\" and four \"corners\" of a flat convex shape, counter-clockwise from the front";
+			return false;
+		}
+		const AuPoint across = Cross(AuPoint(0, 0, 1), facing);
+		double left = 0, right = 0, low = 0, high = 0;
+		for(int i=1; i<4; i++)
+		{
+			const AuPoint d = Sub(corners[i], corners[0]);
+			left = std::min(left, double(Dot(d, across)));
+			right = std::max(right, double(Dot(d, across)));
+			low = std::min(low, double(d.z));
+			high = std::max(high, double(d.z));
+		}
+		const double mid = (left + right) / 2;
+		obj.insert("center", QJsonArray() << corners[0].x + across.x*mid << corners[0].y + across.y*mid
+				<< corners[0].z + (low + high) / 2);
+		obj.insert("width", right - left);
+		obj.insert("height", high - low);
+		return true;
+	}
+
+	bool ReadPanel(const QJsonObject& given, AuScParts& parts, QString& error)
+	{
+		QJsonObject obj = given;
+		AuPoint corners[4];
+		const bool shaped = obj.value("type").toString() == "statusPanel" && obj.value("panel").toString() == "alert"
+				&& obj.contains("corners");
+		if(shaped && !ReadAlertCorners(obj, corners, error))
+			return false;
 		AuPoint wall, facing;
 		if(!ReadPoint(obj.value("center"), wall) || !ReadPoint(obj.value("facing"), facing)
 				|| std::fabs(facing.z) > MinEdge || Length(facing) < MinEdge)
@@ -1791,12 +1841,15 @@ namespace
 		const bool status = obj.value("type").toString() == "statusPanel";
 		const QString shown = obj.value("panel").toString();
 		const bool map = status && shown == "worldMap";
-		const double width = obj.value("width").toDouble(map ? 8 : status && shown == "mission" ? 4 : 3);
-		const double height = obj.value("height").toDouble(map ? 4 : status && shown == "mission" ? 3 : status ? 2 : 3);
-		const double largest = status ? 16 : 6;
-		if(width < 0.5 || width > largest || height < 0.5 || height > largest)
+		// The mission display's picture is four times as wide as it is tall.
+		const bool mission4 = status && shown == "mission";
+		const bool light = status && shown == "alert";
+		const double width = obj.value("width").toDouble(map || mission4 ? 8 : 3);
+		const double height = obj.value("height").toDouble(mission4 ? width / 4 : map ? 4 : status ? 2 : 3);
+		const double smallest = light ? 0.1 : 0.5, largest = light ? 60 : status ? 16 : 6;
+		if(width < smallest - 1e-6 || width > largest || height < smallest - 1e-6 || height > largest)
 		{
-			error = QString("needs \"width\" and \"height\" of 0.5 to %1 ft").arg(largest);
+			error = QString("needs \"width\" and \"height\" of %1 to %2 ft").arg(smallest).arg(largest);
 			return false;
 		}
 
@@ -1930,6 +1983,25 @@ namespace
 			return false;
 		}
 		panel->MakeScreen(corner1, corner2, AuMatrix4x4(center, across, up));
+		if(shaped)
+		{
+			// The designer winds faces clockwise as seen from the front.
+			const int order[4] = {0, 3, 2, 1};
+			const float u[4] = {0, 0, 1, 1}, v[4] = {0, 1, 1, 0};
+			AuPoint facing;
+			ReadPoint(obj.value("facing"), facing);
+			const double len = Length(facing);
+			facing = AuPoint(facing.x / len, facing.y / len, 0);
+			AuScPoint q[4];
+			for(int i=0; i<4; i++)
+			{
+				const AuPoint& c = corners[order[i]];
+				q[i] = AuScPoint(c.x + facing.x*PanelLift, c.y + facing.y*PanelLift, c.z, u[i], v[i], facing);
+			}
+			AuScFaceList face;
+			face.append(new AuScFaceQuad(q[0], q[1], q[2], q[3]));
+			panel->SetFaces(face);
+		}
 		return AddPart(*panel, obj, parts, error);
 	}
 
