@@ -75,6 +75,10 @@
 * Cockpits: put the bridge where the hull has flat, upright faces for windows, such as a stepped front above a lower
   nose, and keep anything outside below the window sill. Preview starts at the helm, so players begin on the bridge.
   See `examples/bridge-ship.json`: a bridge with front and side windows, joined to the other rooms by a hallway.
+* Canopies that follow the hull: slope the room's front wall parallel to the hull's sloped nose, about 1 ft inside
+  it, and cut with a window `"through": "z"` that passes through both slopes. The pane takes the hull's shape. Keep
+  the rear and side walls the door or window cuts as single faces, and the nose ahead below the seated eye. See
+  `examples/canopy-ship.json`.
 * A ship with no helm starts preview at the design origin, as in `main`, which may leave the player below the floor.
 * `texture` is a palette slot, 0 to 14. Textures repeat every 8 ft, upright on walls and aligned front to back on floors and ceilings. After doors and windows are cut, the importer maps
   every visible face again, so cut pieces and linings are not smeared; linings use slot 0. Window panes get a plain
