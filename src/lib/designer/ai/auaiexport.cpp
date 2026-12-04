@@ -93,6 +93,11 @@ namespace
 		}
 		if(!drives.isEmpty())
 			out["ftlDrives"] = drives;
+		if(design.ShieldVolume())
+		{
+			out["shieldHpPerSide"] = Rounded(report.ShieldCapacitor() / report.ShieldDissipatePerDamagePoint(), 1);
+			out["shieldSideRefillTerajoules"] = Rounded(report.ShieldCapacitor(), 100);
+		}
 		// The designer's errors and warnings, without their markup.
 		QStringList messages;
 		report.OkToManufacture(messages, &design);

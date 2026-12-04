@@ -145,9 +145,21 @@ override any target.
 | Capacitor | At least 5% above the energy to engage FTL, two full shots of any energy weapon, and no designer warning |
 | Fuel | About 7 days at idle, as the stock small ships; more for long range if the user wants it |
 | Life support | At least 1 m³ per berth, with some spare |
-| Sensor, shield | Only with their stations; size for the ship's role |
+| Sensor | Only with its station; size for the ship's role |
+| Shield | At least 145 m³ or no shield station; more is recommended, especially with volume to spare (see below) |
 | Hold | The cargo the user asks for |
 | Framework (`skeleton`) | Whatever is left; tell the user when it is more than about 20% |
+
+**Shields.** Each of the six sides must absorb at least one full bundle from the smallest worthwhile energy bay, two
+beams (180 to 450 hp at quality 1). A quality 1 shield absorbs about 1.24 hp per side per m³:
+
+* 145 m³ is the absolute minimum (180 hp). If it does not fit, recommend no shield and no shield station.
+* 363 m³ absorbs that bundle's best hit; recommend it or more for combat ships and wherever volume is spare. A three
+  beam bundle's best hit takes 544 m³, four beams 725 m³. A better powered attacker lands more shots in a row.
+* The power plant should replace an emptied side (`shieldSideRefillTerajoules`) within 60 seconds on top of idle draw
+  with shields up, and the capacitor should hold that much beyond what FTL and weapons need.
+
+Check `shieldHpPerSide` in `performance`. These figures compare energy beams only.
 
 Results depend on the ship's mass, so fixed percentages do not work: import, then **Export for AI** and read
 `performance`, adjust, and show the user the final volumes and figures. `examples/stage3-hangar-ship.json` is a worked
