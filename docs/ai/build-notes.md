@@ -64,3 +64,14 @@ shows 74 on its hull door barriers.
 
 * **System volumes:** review each ship's volume allotment before it is treated as finished.
 * **Pod bays:** they import, but the game does not use them yet.
+
+## Code style
+
+Follow the style section at the end of the public project's `CONTRIBUTING.md`
+(https://github.com/Open-Shores/OpenShoresMain): tabs; no space between a keyword and its parenthesis; braces and
+`else` on their own lines; classes and types prefixed `Au`; members `m_PascalCase`; statics `s_`, globals (including
+file-level variables) `g_`, constants `c_`, `#define` constants `d_`.
+
+The same file has an AI policy. Each commit written or changed with AI help ends with an
+`Assisted-by: AGENT_NAME:MODEL_VERSION` line, pull requests generated entirely by AI are not accepted, and the pull
+request description must be written by a person who can explain every line.

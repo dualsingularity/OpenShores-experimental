@@ -100,21 +100,21 @@ namespace
 	}
 
 	// Asks before existing parts are altered.
-	bool Confirm(QWidget* parent, const QString& title, const AuAiEdit::Edit& edit, int added, const QStringList& problems)
+	bool Confirm(QWidget* parent, const QString& title, const AuAiEdit::AuAiChangeSet& edit, int added, const QStringList& problems)
 	{
-		QStringList lines = edit.summary.mid(0, 12);
-		if(edit.summary.size() > lines.size())
-			lines << QObject::tr("... and %1 more changes (see Show Details)").arg(edit.summary.size() - lines.size());
+		QStringList lines = edit.m_Summary.mid(0, 12);
+		if(edit.m_Summary.size() > lines.size())
+			lines << QObject::tr("... and %1 more changes (see Show Details)").arg(edit.m_Summary.size() - lines.size());
 		if(added)
 			lines << QObject::tr("Add %1 new parts").arg(added);
 		QMessageBox box(QMessageBox::Question, title, lines.join("\n"), QMessageBox::Yes | QMessageBox::No, parent);
 		box.setTextFormat(Qt::PlainText);
-		QStringList notes = edit.warnings;
+		QStringList notes = edit.m_Warnings;
 		if(!problems.isEmpty())
 			notes << QObject::tr("The designer would newly report: ") + problems.join(" ");
 		notes << QObject::tr("One Undo reverses the part changes, but not system volumes or textures.");
 		box.setInformativeText(notes.join("\n\n") + "\n\n" + QObject::tr("Apply these changes?"));
-		box.setDetailedText(edit.summary.join("\n"));
+		box.setDetailedText(edit.m_Summary.join("\n"));
 		box.setDefaultButton(QMessageBox::No);
 		return box.exec() == QMessageBox::Yes;
 	}
@@ -184,7 +184,7 @@ void AuAiExport::RunImportCommand(AuDesignerView* view)
 
 	// Changes to existing parts are read first, so that new parts are read against the design they leave.
 	QString error;
-	AuAiEdit::Edit edit;
+	AuAiEdit::AuAiChangeSet edit;
 	const bool changing = AuAiEdit::UsesExisting(json);
 	QStringList problemsBefore;
 	if(changing)
@@ -203,7 +203,7 @@ void AuAiExport::RunImportCommand(AuDesignerView* view)
 	AuScParts parts, altered;
 	QHash<QString, quint32> systems;
 	QHash<int, AuDesignTex> palette;
-	if(!AuAiImport::FromJson(json, parts, error, &systems, &palette, changing ? &copy->Parts() : 0, &edit.refs, &altered))
+	if(!AuAiImport::FromJson(json, parts, error, &systems, &palette, changing ? &copy->Parts() : 0, &edit.m_Refs, &altered))
 	{
 		QMessageBox::warning(view, title, error);
 		delete copy;
@@ -213,8 +213,8 @@ void AuAiExport::RunImportCommand(AuDesignerView* view)
 	// Walls that openings were cut into replace their old versions, on the copy as in the designer.
 	if(!altered.isEmpty())
 	{
-		AuAiEdit::Edit cuts;
-		cuts.changed = altered;
+		AuAiEdit::AuAiChangeSet cuts;
+		cuts.m_Changed = altered;
 		AuAiEdit::Apply(cuts, *copy);
 		AuAiEdit::AddCuts(altered, *copy, edit);
 	}
@@ -252,7 +252,7 @@ void AuAiExport::RunImportCommand(AuDesignerView* view)
 
 	// One call, so that one Undo reverses all the part changes. Undo does not cover design properties.
 	// (Even plain additions go this way: after the designer's own AddParts, Redo loses the links between new parts.)
-	AuAiDesigner::Apply(edit.changed, edit.deleted, parts);
+	AuAiDesigner::Apply(edit.m_Changed, edit.m_Deleted, parts);
 
 	if(!systems.isEmpty())
 		ApplyWhenAdded(view, systems, expected, title, 50);

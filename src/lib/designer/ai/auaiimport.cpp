@@ -61,55 +61,55 @@ QStringList AuAiImport::EffectNames()
 
 namespace
 {
-	const int MaxFileBytes = 4 * 1024 * 1024;
-	const int MaxParts = 512;
-	const int MaxVertices = 4000;
-	const int MaxFaces = 4000;
-	const int MaxVoidFaces = 64;
-	const double MaxCoordinate = 2625;		// Half of the 1600 m design limit, in feet.
-	const double MinEdge = 0.05;			// Feet.
-	const double FlatTolerance = 0.01;		// Feet.
-	const double TextureSize = 8;			// Feet per texture repeat.
-	const float VoidOpacity = 0.25f;		// As on voids made in the designer.
-	const double CharacterInset = 1.64;		// Feet that voids stay inside walls, and walk paths above floors.
-	const double DoorSill = 0.2;			// Feet. A jig flush with the floor cuts a broken door.
-	const double DoorReach = 3;				// Feet the door void and walk path extend beyond each side of the wall.
-	const double MinDoorWidth = 5;			// Feet.
-	const double MinDoorHeight = 6;			// Feet.
-	const double MaxDoorThickness = 4;		// Feet.
-	const double MinWindowSize = 0.5;		// Feet.
-	const double GlassTextureSize = 1e12;	// So large that glass shows no pattern.
+	const int c_MaxFileBytes = 4 * 1024 * 1024;
+	const int c_MaxParts = 512;
+	const int c_MaxVertices = 4000;
+	const int c_MaxFaces = 4000;
+	const int c_MaxVoidFaces = 64;
+	const double c_MaxCoordinate = 2625;	// Half of the 1600 m design limit, in feet.
+	const double c_MinEdge = 0.05;			// Feet.
+	const double c_FlatTolerance = 0.01;	// Feet.
+	const double c_TextureSize = 8;			// Feet per texture repeat.
+	const float c_VoidOpacity = 0.25f;		// As on voids made in the designer.
+	const double c_CharacterInset = 1.64;	// Feet that voids stay inside walls, and walk paths above floors.
+	const double c_DoorSill = 0.2;			// Feet. A jig flush with the floor cuts a broken door.
+	const double c_DoorReach = 3;			// Feet the door void and walk path extend beyond each side of the wall.
+	const double c_MinDoorWidth = 5;		// Feet.
+	const double c_MinDoorHeight = 6;		// Feet.
+	const double c_MaxDoorThickness = 4;	// Feet.
+	const double c_MinWindowSize = 0.5;		// Feet.
+	const double c_GlassTextureSize = 1e12;	// So large that glass shows no pattern.
 
 	// Doors given their own "texture": part id and slot.
-	QHash<quint16, int> doorTextures;
+	QHash<quint16, int> g_DoorTextures;
 	// Ids of the parts already in the design, when new parts are read against them.
-	QSet<quint16> present;
-	QHash<QString, quint16> liftRefs;	// Existing turbo lifts named in "refs".
-	QSet<quint16> liftSeeds;			// Walk paths at new stops of those.
-	const double HullVoidInset = 1;			// Feet inside the sides of a hull doorway.
-	const double HullVoidReach = 4.6;		// Feet the hull void extends beyond a hull door, as on shipped designs.
-	const double BunkSpacing = 2;		// Least height between one berth and another above it.
-	const double MaxScreenGap = 0.3;		// Feet from a station screen back to the furniture under it.
-	const double PanelLift = 0.05;			// Feet a wall panel stands out from its wall.
-	const double PanelStandOff = 2;			// Feet in front of a panel that must be inside a room.
-	const double SeatedEye = 4;				// Feet above the floor.
+	QSet<quint16> g_Present;
+	QHash<QString, quint16> g_LiftRefs;	// Existing turbo lifts named in "refs".
+	QSet<quint16> g_LiftSeeds;			// Walk paths at new stops of those.
+	const double c_HullVoidInset = 1;		// Feet inside the sides of a hull doorway.
+	const double c_HullVoidReach = 4.6;		// Feet the hull void extends beyond a hull door, as on shipped designs.
+	const double c_BunkSpacing = 2;		// Least height between one berth and another above it.
+	const double c_MaxScreenGap = 0.3;		// Feet from a station screen back to the furniture under it.
+	const double c_PanelLift = 0.05;		// Feet a wall panel stands out from its wall.
+	const double c_PanelStandOff = 2;		// Feet in front of a panel that must be inside a room.
+	const double c_SeatedEye = 4;			// Feet above the floor.
 	// Crew climb until their middle is within 1 ft of a ladder end, then stand. A person's middle is about 3.3 ft up, so
 	// the ends must be that high, and the top higher still or their feet are left inside the hatch.
-	const double LadderFoot = 3.5;			// Feet the ladder path starts above the lower floor.
-	const double RunwayMarker = 40;			// Feet. Default length of the recovery runway part, and twice its width.
-	const double LadderHead = 4.5;			// Feet the ladder path ends above the upper floor.
-	const double LadderUnder = 3.9;			// Feet below the upper floor where the ladder is first jointed,
-	const double LadderOver = 1;			// and feet above it where it is jointed again.
-	const double HullPathReach = 1.5;		// Feet the walk path extends beyond a hull door.
+	const double c_LadderFoot = 3.5;		// Feet the ladder path starts above the lower floor.
+	const double c_RunwayMarker = 40;		// Feet. Default length of the recovery runway part, and twice its width.
+	const double c_LadderHead = 4.5;		// Feet the ladder path ends above the upper floor.
+	const double c_LadderUnder = 3.9;		// Feet below the upper floor where the ladder is first jointed,
+	const double c_LadderOver = 1;			// and feet above it where it is jointed again.
+	const double c_HullPathReach = 1.5;		// Feet the walk path extends beyond a hull door.
 
-	typedef QHash<QString, quint16> RoomRefs;	// "ref" name to part id.
-	QHash<QString, quint16> doorRefs;			// "ref" name of a door or hatch to part id.
-	QVector<QPair<AuPoint, AuPoint> > ladderEnds;	// Floor point of each ladder end and where its path ends.
-	QHash<QString, quint16> voidRefs;			// Room void "ref" names, for life support status panels.
-	QHash<QString, quint16> berthRefs;			// Berth "ref" names, for name plates.
-	QSet<quint16> playerLadders;				// Pieces of ladders that are not meant as a crew route.
-	QVector<AuPoint> playerTops;				// Their top ends, which no walk path may meet.
-	QList<QList<quint16> > liftLinks;			// Walk paths that each turbo lift connects to one another.
+	typedef QHash<QString, quint16> AuAiRoomRefs;	// "ref" name to part id.
+	QHash<QString, quint16> g_DoorRefs;			// "ref" name of a door or hatch to part id.
+	QVector<QPair<AuPoint, AuPoint> > g_LadderEnds;	// Floor point of each ladder end and where its path ends.
+	QHash<QString, quint16> g_VoidRefs;			// Room void "ref" names, for life support status panels.
+	QHash<QString, quint16> g_BerthRefs;		// Berth "ref" names, for name plates.
+	QSet<quint16> g_PlayerLadders;				// Pieces of ladders that are not meant as a crew route.
+	QVector<AuPoint> g_PlayerTops;				// Their top ends, which no walk path may meet.
+	QList<QList<quint16> > g_LiftLinks;			// Walk paths that each turbo lift connects to one another.
 
 	// The extents of a part's faces as it is now. (ModelExtents of a door can stretch to the origin.)
 	bool FaceExtents(const AuScPart& part, AuPoint& min, AuPoint& max)
@@ -132,8 +132,8 @@ namespace
 		return any;
 	}
 
-	QHash<QString, quint16> weaponRefs;			// "ref" name of a weapon station to part id.
-	QHash<QString, quint32> bayVolumes;			// Weapon bay volumes, keyed by BayKey() of their stations.
+	QHash<QString, quint16> g_WeaponRefs;		// "ref" name of a weapon station to part id.
+	QHash<QString, quint32> g_BayVolumes;		// Weapon bay volumes, keyed by BayKey() of their stations.
 
 	// Weapon bay volumes are stored against part ids, which change on import, so they travel keyed by position.
 	QString BayKey(const AuPoint& operatorLoc)
@@ -174,7 +174,7 @@ namespace
 		if(a.size() != 3)
 			return false;
 		for(int k=0; k<3; k++)
-			if(!a[k].isDouble() || !std::isfinite(a[k].toDouble()) || std::fabs(a[k].toDouble()) > MaxCoordinate)
+			if(!a[k].isDouble() || !std::isfinite(a[k].toDouble()) || std::fabs(a[k].toDouble()) > c_MaxCoordinate)
 				return false;
 		out = AuPoint(a[0].toDouble(), a[1].toDouble(), a[2].toDouble());
 		return true;
@@ -208,7 +208,7 @@ namespace
 		AuPoint up(0, 0, 1);
 		if(obj.contains("up"))
 		{
-			if(!ReadPoint(obj.value("up"), up) || Length(up) < MinEdge)
+			if(!ReadPoint(obj.value("up"), up) || Length(up) < c_MinEdge)
 			{
 				error = "needs \"up\" to be a direction given as three numbers";
 				return false;
@@ -228,7 +228,7 @@ namespace
 		for(AuScFaceList::const_iterator fi = faces.cbegin(); fi != faces.cend(); ++fi)
 		{
 			const AuPoint n = (*fi)->FaceNormal();
-			if(std::fabs(n.z) < 0.999 || std::fabs((*fi)->Vertex(0).z - p.z) > MinEdge * 2)
+			if(std::fabs(n.z) < 0.999 || std::fabs((*fi)->Vertex(0).z - p.z) > c_MinEdge * 2)
 				continue;
 			int left = 0, right = 0;
 			const int count = (*fi)->VertexCount();
@@ -276,9 +276,9 @@ namespace
 		for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
 		{
 			AuPoint min, max;
-			if((*pi)->IsConsole() && (*pi)->ModelExtents(min, max) && std::fabs(min.z - lo.z) < MinEdge * 2
-					&& lo.x < max.x - MinEdge && hi.x > min.x + MinEdge
-					&& lo.y < max.y - MinEdge && hi.y > min.y + MinEdge)
+			if((*pi)->IsConsole() && (*pi)->ModelExtents(min, max) && std::fabs(min.z - lo.z) < c_MinEdge * 2
+					&& lo.x < max.x - c_MinEdge && hi.x > min.x + c_MinEdge
+					&& lo.y < max.y - c_MinEdge && hi.y > min.y + c_MinEdge)
 			{
 				error = "overlaps another console";
 				return false;
@@ -350,8 +350,8 @@ namespace
 		const QJsonObject patient = obj.value("patient").toObject();
 		const QString pose = patient.value("pose").toString("lie");
 		AuPoint at, look;
-		if(!ReadPoint(patient.value("at"), at) || !ReadPoint(patient.value("look"), look) || Length(look) < MinEdge
-				|| std::fabs(look.z) > MinEdge || (pose != "lie" && pose != "sit" && pose != "stand"))
+		if(!ReadPoint(patient.value("at"), at) || !ReadPoint(patient.value("look"), look) || Length(look) < c_MinEdge
+				|| std::fabs(look.z) > c_MinEdge || (pose != "lie" && pose != "sit" && pose != "stand"))
 		{
 			error = "needs \"patient\": {\"pose\": lie, sit or stand, \"at\": where they are, \"look\": a level direction, "
 					"toward the head when lying}";
@@ -408,20 +408,20 @@ namespace
 			error = "needs \"volume\", the whole cubic meters of its weapon bay";
 			return false;
 		}
-		if(bayVolumes.contains(BayKey(part.OperatorLoc())))
+		if(g_BayVolumes.contains(BayKey(part.OperatorLoc())))
 		{
 			error = "has its operator in the same place as another weapon station's";
 			return false;
 		}
-		bayVolumes.insert(BayKey(part.OperatorLoc()), quint32(volume));
+		g_BayVolumes.insert(BayKey(part.OperatorLoc()), quint32(volume));
 		const QString ref = obj.value("ref").toString();
-		if(weaponRefs.contains(ref))
+		if(g_WeaponRefs.contains(ref))
 		{
 			error = "reuses the \"ref\" of an earlier weapon station";
 			return false;
 		}
 		if(!ref.isEmpty())
-			weaponRefs.insert(ref, id);
+			g_WeaponRefs.insert(ref, id);
 		return true;
 	}
 
@@ -430,12 +430,12 @@ namespace
 		AuPoint at;
 		if(!ReadPoint(obj.value("at"), at))
 		{
-			error = QString("needs \"at\", three numbers within +/-%1").arg(MaxCoordinate);
+			error = QString("needs \"at\", three numbers within +/-%1").arg(c_MaxCoordinate);
 			return false;
 		}
 		AuPoint look(0, 1, 0);
-		if(obj.contains("look") && (!ReadPoint(obj.value("look"), look) || std::fabs(look.z) > MinEdge
-				|| Length(look) < MinEdge))
+		if(obj.contains("look") && (!ReadPoint(obj.value("look"), look) || std::fabs(look.z) > c_MinEdge
+				|| Length(look) < c_MinEdge))
 		{
 			error = "needs \"look\" to be a level direction, such as [0,1,0]";
 			return false;
@@ -446,7 +446,7 @@ namespace
 		const QString station = obj.value("station").toString();
 		if(station == "helm")
 		{
-			if(look.y < 1 - MinEdge)
+			if(look.y < 1 - c_MinEdge)
 			{
 				error = "is a helm, which must face forward: \"look\": [0,1,0]";
 				return false;
@@ -524,10 +524,10 @@ namespace
 		AuPoint from, to;
 		if(!ReadPoint(obj.value("from"), from) || !ReadPoint(obj.value("to"), to))
 		{
-			error = QString("needs \"from\" and \"to\", each three numbers within +/-%1").arg(MaxCoordinate);
+			error = QString("needs \"from\" and \"to\", each three numbers within +/-%1").arg(c_MaxCoordinate);
 			return false;
 		}
-		if(Length(Sub(from, to)) < MinEdge)
+		if(Length(Sub(from, to)) < c_MinEdge)
 		{
 			error = "is a walk path with both ends in the same place";
 			return false;
@@ -580,7 +580,7 @@ namespace
 		{
 			const QJsonArray p = list.at(i).toArray();
 			good = p.size() == 2 && p.at(0).isDouble() && p.at(1).isDouble()
-					&& std::fabs(p.at(0).toDouble()) <= MaxCoordinate && std::fabs(p.at(1).toDouble()) <= MaxCoordinate;
+					&& std::fabs(p.at(0).toDouble()) <= c_MaxCoordinate && std::fabs(p.at(1).toDouble()) <= c_MaxCoordinate;
 			u[i] = p.at(0).toDouble();
 			v[i] = p.at(1).toDouble();
 		}
@@ -589,8 +589,8 @@ namespace
 		{
 			const int j = (i+1) % 4, k = (i+2) % 4;
 			const double turn = (u[j]-u[i]) * (v[k]-v[j]) - (v[j]-v[i]) * (u[k]-u[j]);
-			left += turn > MinEdge;
-			right += turn < -MinEdge;
+			left += turn > c_MinEdge;
+			right += turn < -c_MinEdge;
 		}
 		if(!good || (left != 4 && right != 4))
 		{
@@ -640,7 +640,7 @@ namespace
 			hi.x -= inset;
 		}
 		AuScFaceList faces = Box(lo, hi);
-		faces.SetOpacity(VoidOpacity);
+		faces.SetOpacity(c_VoidOpacity);
 		return faces;
 	}
 
@@ -650,7 +650,7 @@ namespace
 		QSet<quint32> ids;
 		part.VertexIds(ids);
 		foreach(quint32 id, ids)
-			if(std::fabs(part.VertexLoc(id).z - z) < MinEdge)
+			if(std::fabs(part.VertexLoc(id).z - z) < c_MinEdge)
 				return true;
 		return false;
 	}
@@ -659,13 +659,13 @@ namespace
 	{
 		const QString ref = obj.value("ref").toString();
 		if(!ref.isEmpty())
-			doorRefs.insert(ref, doorId);
+			g_DoorRefs.insert(ref, doorId);
 	}
 
 	// A new opening must not run into an opening or a fitting the design already has.
 	bool ClearOfPresent(const AuScParts& parts, const AuPoint& lo, const AuPoint& hi, QString& error)
 	{
-		foreach(quint16 id, present)
+		foreach(quint16 id, g_Present)
 		{
 			const AuScPart* part = parts.value(id);
 			const bool opening = part->IsDoor() || part->Type() == AuScPart::Part_Window;
@@ -673,8 +673,8 @@ namespace
 					&& !dynamic_cast<const AuScScreen*>(part))
 				continue;
 			AuPoint min, max;
-			if(FaceExtents(*part, min, max) && lo.x < max.x - MinEdge && hi.x > min.x + MinEdge && lo.y < max.y - MinEdge
-					&& hi.y > min.y + MinEdge && lo.z < max.z - MinEdge && hi.z > min.z + MinEdge)
+			if(FaceExtents(*part, min, max) && lo.x < max.x - c_MinEdge && hi.x > min.x + c_MinEdge && lo.y < max.y - c_MinEdge
+					&& hi.y > min.y + c_MinEdge && lo.z < max.z - c_MinEdge && hi.z > min.z + c_MinEdge)
 			{
 				error = QString("would cut into the existing %1 (part %2); move it or the new opening")
 						.arg(part->TypeName()).arg(id);
@@ -684,7 +684,7 @@ namespace
 		return true;
 	}
 
-	bool ReadDoor(const QJsonObject& obj, AuScParts& parts, const RoomRefs& rooms, const RoomRefs& hulls, bool toHull,
+	bool ReadDoor(const QJsonObject& obj, AuScParts& parts, const AuAiRoomRefs& rooms, const AuAiRoomRefs& hulls, bool toHull,
 			QString& error)
 	{
 		const QJsonArray walls = obj.value("walls").toArray();
@@ -705,10 +705,10 @@ namespace
 		const bool throughX = hi.x - lo.x < hi.y - lo.y;	// The thin horizontal side of the jig is the way through.
 		const double thickness = throughX ? hi.x - lo.x : hi.y - lo.y;
 		const double width = throughX ? hi.y - lo.y : hi.x - lo.x;
-		if(thickness < MinEdge || thickness > MaxDoorThickness || width < MinDoorWidth || hi.z - lo.z < MinDoorHeight)
+		if(thickness < c_MinEdge || thickness > c_MaxDoorThickness || width < c_MinDoorWidth || hi.z - lo.z < c_MinDoorHeight)
 		{
 			error = QString("needs a box at least %1 ft wide and %2 ft high, and no more than %3 ft thick")
-					.arg(MinDoorWidth).arg(MinDoorHeight).arg(MaxDoorThickness);
+					.arg(c_MinDoorWidth).arg(c_MinDoorHeight).arg(c_MaxDoorThickness);
 			return false;
 		}
 
@@ -730,7 +730,7 @@ namespace
 
 		// Cut the two walls with a temporary door jig, exactly as the designer's jig cut does.
 		AuScDoorJig jig;
-		const AuPoint sill(lo.x, lo.y, lo.z + DoorSill);
+		const AuPoint sill(lo.x, lo.y, lo.z + c_DoorSill);
 		jig.AddFaces(Box(sill, hi));
 		const quint16 jigId = AddPart(jig, obj, parts, error);
 		if(!jigId)
@@ -760,8 +760,8 @@ namespace
 		const double nearSide = throughX ? doorMin.x : doorMin.y;
 		const double farSide = throughX ? doorMax.x : doorMax.y;
 		if(closed.empty() || !changed.contains(first) || !changed.contains(second) || deleted.size() != 1
-				|| farSide - nearSide < MinEdge || nearSide < (throughX ? lo.x : lo.y) + FlatTolerance
-				|| farSide > (throughX ? hi.x : hi.y) - FlatTolerance)
+				|| farSide - nearSide < c_MinEdge || nearSide < (throughX ? lo.x : lo.y) + c_FlatTolerance
+				|| farSide > (throughX ? hi.x : hi.y) - c_FlatTolerance)
 		{
 			error = "could not be cut; the box must pass completely through both walls, "
 					"start at floor level and stay below the ceiling";
@@ -775,7 +775,7 @@ namespace
 				error = "has a texture slot outside 0 to 14";
 				return false;
 			}
-			doorTextures.insert(doorId, slot);
+			g_DoorTextures.insert(doorId, slot);
 		}
 		NoteDoorRef(obj, doorId);
 		AuScPart* door = parts.value(doorId);
@@ -788,16 +788,16 @@ namespace
 
 		// The passage, present only while the door is open: voids and a walk path linked to the open state.
 		const double mid = (nearSide + farSide) / 2;
-		const double reach = (farSide - nearSide) / 2 + DoorReach;
+		const double reach = (farSide - nearSide) / 2 + c_DoorReach;
 		const double out = mid > roomCenter ? 1 : -1;		// Which way leads from the first room through the door.
 		const double outerFace = out > 0 ? farSide : nearSide;
 		const double inside = mid - out * reach;
 		// A hull door's room void ends just past the door, and the hull void carries on from the middle of it.
-		const double roomEnd = toHull ? outerFace + out * MinEdge : mid + out * reach;
-		const double pathEnd = toHull ? outerFace + out * HullPathReach : mid + out * reach;
+		const double roomEnd = toHull ? outerFace + out * c_MinEdge : mid + out * reach;
+		const double pathEnd = toHull ? outerFace + out * c_HullPathReach : mid + out * reach;
 
 		AuScRoomVoid passage;
-		passage.AddFaces(Passage(lo, hi, throughX, inside, roomEnd, CharacterInset));
+		passage.AddFaces(Passage(lo, hi, throughX, inside, roomEnd, c_CharacterInset));
 		if(!SetGravity(passage, obj, error))
 			return false;
 		passage.SetAssociatedPart(doorId, AuScDoor::Open);
@@ -806,12 +806,12 @@ namespace
 		if(toHull)
 		{
 			AuScHullVoid outlet;
-			outlet.AddFaces(Passage(lo, hi, throughX, mid, outerFace + out * HullVoidReach, HullVoidInset));
+			outlet.AddFaces(Passage(lo, hi, throughX, mid, outerFace + out * c_HullVoidReach, c_HullVoidInset));
 			outlet.SetAssociatedPart(doorId, AuScDoor::Open);
 			if(!AddPart(outlet, obj, parts, error))
 				return false;
 		}
-		AuPoint from((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z + CharacterInset);
+		AuPoint from((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z + c_CharacterInset);
 		AuPoint to(from);
 		if(throughX)
 		{
@@ -834,7 +834,7 @@ namespace
 		return axis == 0 ? p.x : axis == 1 ? p.y : p.z;
 	}
 
-	bool ReadWindow(const QJsonObject& obj, AuScParts& parts, const RoomRefs& rooms, const RoomRefs& hulls, QString& error)
+	bool ReadWindow(const QJsonObject& obj, AuScParts& parts, const AuAiRoomRefs& rooms, const AuAiRoomRefs& hulls, QString& error)
 	{
 		const QJsonArray walls = obj.value("walls").toArray();
 		const quint16 first = rooms.value(walls.at(0).toString());
@@ -860,9 +860,9 @@ namespace
 			return false;
 		const double size[3] = {hi.x - lo.x, hi.y - lo.y, hi.z - lo.z};
 		for(int k=0; k<3; k++)
-			if(size[k] < MinWindowSize)
+			if(size[k] < c_MinWindowSize)
 			{
-				error = QString("needs a box at least %1 ft on every side, with \"min\" below \"max\"").arg(MinWindowSize);
+				error = QString("needs a box at least %1 ft on every side, with \"min\" below \"max\"").arg(c_MinWindowSize);
 				return false;
 			}
 
@@ -872,7 +872,7 @@ namespace
 			AuPoint roomMin, roomMax;
 			parts.value(room)->ModelExtents(roomMin, roomMax);
 			for(int k=0; k<3; k++)
-				if(k != axis && (Axis(lo, k) < Axis(roomMin, k) + MinEdge || Axis(hi, k) > Axis(roomMax, k) - MinEdge))
+				if(k != axis && (Axis(lo, k) < Axis(roomMin, k) + c_MinEdge || Axis(hi, k) > Axis(roomMax, k) - c_MinEdge))
 				{
 					error = "needs a box that stays inside the edges of the room's wall, clear of floor, ceiling and corners";
 					return false;
@@ -911,7 +911,7 @@ namespace
 				AuPoint paneMin, paneMax;		// Each pane has to fill the opening.
 				faces.Extents(paneMin, paneMax);
 				for(int k=0; k<3; k++)
-					good = good && (k == axis || (Axis(paneMin, k) < Axis(lo, k) + MinEdge && Axis(paneMax, k) > Axis(hi, k) - MinEdge));
+					good = good && (k == axis || (Axis(paneMin, k) < Axis(lo, k) + c_MinEdge && Axis(paneMax, k) > Axis(hi, k) - c_MinEdge));
 			}
 			parts.value(pi.key())->SetGroupName(obj.value("group").toString().left(64));
 		}
@@ -921,14 +921,14 @@ namespace
 	}
 
 	// Corners of the faces that asked for "fit", collected while one file is read.
-	QVector<QVector<AuPoint> > fitted;
-	bool wrapLong = false;
+	QVector<QVector<AuPoint> > g_Fitted;
+	bool g_WrapLong = false;
 
 	bool IsFitted(const AuScFace& face)
 	{
 		AuPoint lo, hi;
 		face.Extents(lo, hi);
-		foreach(const QVector<AuPoint>& points, fitted)
+		foreach(const QVector<AuPoint>& points, g_Fitted)
 		{
 			AuPoint a = points[0], b = points[0];
 			foreach(const AuPoint& q, points)
@@ -936,7 +936,7 @@ namespace
 				a = AuPoint(std::min(a.x, q.x), std::min(a.y, q.y), std::min(a.z, q.z));
 				b = AuPoint(std::max(b.x, q.x), std::max(b.y, q.y), std::max(b.z, q.z));
 			}
-			if(Length(Sub(a, lo)) < MinEdge && Length(Sub(b, hi)) < MinEdge)
+			if(Length(Sub(a, lo)) < c_MinEdge && Length(Sub(b, hi)) < c_MinEdge)
 				return true;
 		}
 		return false;
@@ -945,9 +945,9 @@ namespace
 	// Stretches one copy of the texture over an upright or level face, by unwrapping it at unit size.
 	void FitTexture(AuScFace& face, const AuPoint& lo, const AuPoint& hi)
 	{
-		const double sx = hi.x - lo.x > MinEdge ? 1 / (hi.x - lo.x) : 1;
-		const double sy = hi.y - lo.y > MinEdge ? 1 / (hi.y - lo.y) : 1;
-		const double sz = hi.z - lo.z > MinEdge ? 1 / (hi.z - lo.z) : 1;
+		const double sx = hi.x - lo.x > c_MinEdge ? 1 / (hi.x - lo.x) : 1;
+		const double sy = hi.y - lo.y > c_MinEdge ? 1 / (hi.y - lo.y) : 1;
+		const double sz = hi.z - lo.z > c_MinEdge ? 1 / (hi.z - lo.z) : 1;
 		AuMatrix4x4 shift, stretch;		// Applied one after the other, so their order is plain.
 		shift.Translate(-lo.x, -lo.y, -lo.z);
 		stretch.Scale(sx, sy, sz);
@@ -961,16 +961,16 @@ namespace
 
 	// With "hullWrap": "long", how the texture lies on one hull face as the file gave it, before any openings
 	// were cut, so that all the pieces left of a face share one mapping.
-	struct LongWrap
+	struct AuAiLongWrap
 	{
-		AuPoint normal, point, lo, hi;
-		AuMatrix4x4 plane;
-		bool room;
-		bool between;							// Has a second fore-and-aft edge, so whole rows can be fitted.
-		AuPoint from, along, to, toAlong;		// The lower and upper edges.
-		double rows;							// Texture repeats from one to the other.
+		AuPoint m_Normal, m_Point, m_Lo, m_Hi;
+		AuMatrix4x4 m_Plane;
+		bool m_Room;
+		bool m_Between;							// Has a second fore-and-aft edge, so whole rows can be fitted.
+		AuPoint m_From, m_Along, m_To, m_ToAlong;	// The lower and upper edges.
+		double m_Rows;							// Texture repeats from one to the other.
 	};
-	QVector<LongWrap> longWraps;
+	QVector<AuAiLongWrap> g_LongWraps;
 
 	// Rows of the texture follow the face's lower fore-and-aft edge, starting on it, and columns are counted from y = 0.
 	// Faces without such an edge, like the stern, keep the ordinary mapping.
@@ -990,7 +990,7 @@ namespace
 			const AuPoint a = corners[k], b = corners[(k + 1) % corners.size()];
 			const AuPoint d = Sub(b, a);
 			const double len = Length(d);
-			if(len < MinEdge || std::fabs(d.y) < 0.7 * len)
+			if(len < c_MinEdge || std::fabs(d.y) < 0.7 * len)
 				continue;
 			// Lowest first, then outermost.
 			const double score = (a.z + b.z) / 2 - 0.001 * std::fabs(a.x + b.x) / 2;
@@ -1011,19 +1011,19 @@ namespace
 		if(up.x*toMiddle.x + up.y*toMiddle.y + up.z*toMiddle.z < 0)
 			up = AuPoint(-up.x, -up.y, -up.z);
 		const double back = from.y / along.y;
-		LongWrap wrap;
-		wrap.room = room;
-		wrap.from = from;
-		wrap.along = along;
+		AuAiLongWrap wrap;
+		wrap.m_Room = room;
+		wrap.m_From = from;
+		wrap.m_Along = along;
 		// The upper edge is the other fore-and-aft one farthest up the face.
-		double farthest = MinEdge, width = 0;
-		wrap.between = false;
+		double farthest = c_MinEdge, width = 0;
+		wrap.m_Between = false;
 		for(int k=0; k<corners.size(); k++)
 		{
 			const AuPoint a = corners[k], b = corners[(k + 1) % corners.size()];
 			const AuPoint d = Sub(b, a);
 			const double len = Length(d);
-			if(len < MinEdge || std::fabs(d.y) < 0.7 * len)
+			if(len < c_MinEdge || std::fabs(d.y) < 0.7 * len)
 				continue;
 			const AuPoint m((a.x + b.x) / 2 - from.x, (a.y + b.y) / 2 - from.y, (a.z + b.z) / 2 - from.z);
 			const double rise = m.x*up.x + m.y*up.y + m.z*up.z;
@@ -1031,76 +1031,76 @@ namespace
 				continue;
 			farthest = rise;
 			width = rise;
-			wrap.between = true;
-			wrap.to = a;
-			wrap.toAlong = AuPoint(d.x / len, d.y / len, d.z / len);
+			wrap.m_Between = true;
+			wrap.m_To = a;
+			wrap.m_ToAlong = AuPoint(d.x / len, d.y / len, d.z / len);
 		}
 		// Hull plating has two rows to a repeat and room panels one; fit a whole number of them across the face.
 		const double row = room ? 1 : 0.5;
-		wrap.rows = row * std::max(1.0, std::floor(width / (TextureSize * row) + 0.5));
-		wrap.normal = ownNormal;
-		wrap.point = own[0];
-		wrap.lo = wrap.hi = own[0];
+		wrap.m_Rows = row * std::max(1.0, std::floor(width / (c_TextureSize * row) + 0.5));
+		wrap.m_Normal = ownNormal;
+		wrap.m_Point = own[0];
+		wrap.m_Lo = wrap.m_Hi = own[0];
 		foreach(const AuPoint& q, own)
 		{
-			wrap.lo = AuPoint(std::min(wrap.lo.x, q.x), std::min(wrap.lo.y, q.y), std::min(wrap.lo.z, q.z));
-			wrap.hi = AuPoint(std::max(wrap.hi.x, q.x), std::max(wrap.hi.y, q.y), std::max(wrap.hi.z, q.z));
+			wrap.m_Lo = AuPoint(std::min(wrap.m_Lo.x, q.x), std::min(wrap.m_Lo.y, q.y), std::min(wrap.m_Lo.z, q.z));
+			wrap.m_Hi = AuPoint(std::max(wrap.m_Hi.x, q.x), std::max(wrap.m_Hi.y, q.y), std::max(wrap.m_Hi.z, q.z));
 		}
-		wrap.plane = AuMatrix4x4(AuPoint(from.x - along.x*back, 0, from.z - along.z*back), along, up);
-		longWraps.append(wrap);
+		wrap.m_Plane = AuMatrix4x4(AuPoint(from.x - along.x*back, 0, from.z - along.z*back), along, up);
+		g_LongWraps.append(wrap);
 	}
 
-	void FitRows(AuScFace& face, const LongWrap& w)
+	void FitRows(AuScFace& face, const AuAiLongWrap& w)
 	{
 		for(int k=0; k<face.VertexCount(); k++)
 		{
 			const AuPoint p = face.Vertex(k);
-			const double a = (p.y - w.from.y) / w.along.y, b = (p.y - w.to.y) / w.toAlong.y;
-			const AuPoint low(w.from.x + w.along.x*a, p.y, w.from.z + w.along.z*a);
-			const AuPoint high(w.to.x + w.toAlong.x*b, p.y, w.to.z + w.toAlong.z*b);
+			const double a = (p.y - w.m_From.y) / w.m_Along.y, b = (p.y - w.m_To.y) / w.m_ToAlong.y;
+			const AuPoint low(w.m_From.x + w.m_Along.x*a, p.y, w.m_From.z + w.m_Along.z*a);
+			const AuPoint high(w.m_To.x + w.m_ToAlong.x*b, p.y, w.m_To.z + w.m_ToAlong.z*b);
 			const AuPoint span = Sub(high, low), here = Sub(p, low);
 			const double size = span.x*span.x + span.y*span.y + span.z*span.z;
-			const double t = size < MinEdge*MinEdge ? 0 : (here.x*span.x + here.y*span.y + here.z*span.z) / size;
-			const QPointF want(p.y / TextureSize, w.rows * std::min(1.0, std::max(0.0, t)));
+			const double t = size < c_MinEdge*c_MinEdge ? 0 : (here.x*span.x + here.y*span.y + here.z*span.z) / size;
+			const QPointF want(p.y / c_TextureSize, w.m_Rows * std::min(1.0, std::max(0.0, t)));
 			face.TextureMove(k, want - face.Vertex(k).TexCoord());
 		}
 	}
 
-	struct WrapFace
+	struct AuAiWrapFace
 	{
-		QVector<AuPoint> corners;
-		AuPoint normal;
+		QVector<AuPoint> m_Corners;
+		AuPoint m_Normal;
 	};
 
 	// Registers the faces of one part, taking two triangles that share an edge and nearly face the same way as the
 	// two halves of one twisted quad.
-	void AddLongWraps(const QVector<WrapFace>& faces, bool room)
+	void AddLongWraps(const QVector<AuAiWrapFace>& faces, bool room)
 	{
 		QVector<int> partner(faces.size(), -1);
 		QVector<QVector<AuPoint> > quads(faces.size());
 		for(int i=0; i<faces.size(); i++)
 		{
-			if(faces[i].corners.size() != 3 || partner[i] >= 0)
+			if(faces[i].m_Corners.size() != 3 || partner[i] >= 0)
 				continue;
 			double best = 0.9;
 			for(int j=i+1; j<faces.size(); j++)
 			{
-				const AuPoint a = faces[i].normal, b = faces[j].normal;
+				const AuPoint a = faces[i].m_Normal, b = faces[j].m_Normal;
 				const double dot = a.x*b.x + a.y*b.y + a.z*b.z;
-				if(faces[j].corners.size() != 3 || partner[j] >= 0 || dot <= best)
+				if(faces[j].m_Corners.size() != 3 || partner[j] >= 0 || dot <= best)
 					continue;
 				QVector<AuPoint> shared, mine, theirs;
-				foreach(const AuPoint& p, faces[i].corners)
+				foreach(const AuPoint& p, faces[i].m_Corners)
 				{
 					bool both = false;
-					foreach(const AuPoint& q, faces[j].corners)
-						both = both || Length(Sub(p, q)) < MinEdge;
+					foreach(const AuPoint& q, faces[j].m_Corners)
+						both = both || Length(Sub(p, q)) < c_MinEdge;
 					(both ? shared : mine).append(p);
 				}
 				if(shared.size() != 2)
 					continue;
-				foreach(const AuPoint& q, faces[j].corners)
-					if(Length(Sub(q, shared[0])) >= MinEdge && Length(Sub(q, shared[1])) >= MinEdge)
+				foreach(const AuPoint& q, faces[j].m_Corners)
+					if(Length(Sub(q, shared[0])) >= c_MinEdge && Length(Sub(q, shared[1])) >= c_MinEdge)
 						theirs.append(q);
 				if(theirs.size() != 1)
 					continue;
@@ -1116,14 +1116,14 @@ namespace
 			const int j = partner[i];
 			if(j < 0)
 			{
-				AddLongWrap(faces[i].corners, faces[i].normal, faces[i].corners, faces[i].normal, room);
+				AddLongWrap(faces[i].m_Corners, faces[i].m_Normal, faces[i].m_Corners, faces[i].m_Normal, room);
 				continue;
 			}
-			const AuPoint a = faces[i].normal, b = faces[j].normal;
+			const AuPoint a = faces[i].m_Normal, b = faces[j].m_Normal;
 			AuPoint mean(a.x + b.x, a.y + b.y, a.z + b.z);
 			const double len = Length(mean);
 			mean = AuPoint(mean.x / len, mean.y / len, mean.z / len);
-			AddLongWrap(faces[i].corners, faces[i].normal, quads[qMin(i, j)], mean, room);
+			AddLongWrap(faces[i].m_Corners, faces[i].m_Normal, quads[qMin(i, j)], mean, room);
 		}
 	}
 
@@ -1137,15 +1137,15 @@ namespace
 			c = AuPoint(c.x + p.x / face.VertexCount(), c.y + p.y / face.VertexCount(), c.z + p.z / face.VertexCount());
 		}
 		const AuPoint n = face.FaceNormal();
-		foreach(const LongWrap& w, longWraps)
+		foreach(const AuAiLongWrap& w, g_LongWraps)
 		{
-			const AuPoint off = Sub(c, w.point);
-			if(w.room == room && n.x*w.normal.x + n.y*w.normal.y + n.z*w.normal.z > 0.999 && std::fabs(off.x*w.normal.x + off.y*w.normal.y + off.z*w.normal.z) < MinEdge
-					&& c.x > w.lo.x - MinEdge && c.x < w.hi.x + MinEdge && c.y > w.lo.y - MinEdge && c.y < w.hi.y + MinEdge
-					&& c.z > w.lo.z - MinEdge && c.z < w.hi.z + MinEdge)
+			const AuPoint off = Sub(c, w.m_Point);
+			if(w.m_Room == room && n.x*w.m_Normal.x + n.y*w.m_Normal.y + n.z*w.m_Normal.z > 0.999 && std::fabs(off.x*w.m_Normal.x + off.y*w.m_Normal.y + off.z*w.m_Normal.z) < c_MinEdge
+					&& c.x > w.m_Lo.x - c_MinEdge && c.x < w.m_Hi.x + c_MinEdge && c.y > w.m_Lo.y - c_MinEdge && c.y < w.m_Hi.y + c_MinEdge
+					&& c.z > w.m_Lo.z - c_MinEdge && c.z < w.m_Hi.z + c_MinEdge)
 			{
-				face.TextureProject(face.TextureIndex(), TextureSize, w.plane);
-				if(w.between)
+				face.TextureProject(face.TextureIndex(), c_TextureSize, w.m_Plane);
+				if(w.m_Between)
 					FitRows(face, w);
 				return true;
 			}
@@ -1179,7 +1179,7 @@ namespace
 			known.insert(FaceKey(**fi));
 		for(AuScFaceList::iterator fi = faces.begin(); fi != faces.end(); ++fi)
 			if(!known.contains(FaceKey(**fi)))
-				(*fi)->TextureUnwrap((*fi)->TextureIndex(), TextureSize, true,
+				(*fi)->TextureUnwrap((*fi)->TextureIndex(), c_TextureSize, true,
 						std::fabs((*fi)->FaceNormal().z) > 0.99 ? 1 : 2, AuMatrix4x4());
 		after.SetFaces(faces);
 	}
@@ -1194,7 +1194,7 @@ namespace
 
 	void TextureDoors(AuScParts& parts)
 	{
-		for(QHash<quint16, int>::const_iterator di = doorTextures.constBegin(); di != doorTextures.constEnd(); ++di)
+		for(QHash<quint16, int>::const_iterator di = g_DoorTextures.constBegin(); di != g_DoorTextures.constEnd(); ++di)
 		{
 			AuScPart* door = parts.value(di.key());
 			AuScFaceList faces;
@@ -1210,7 +1210,7 @@ namespace
 				const AuPoint n = (*fi)->FaceNormal();
 				const quint8 tex = quint8(di.value());
 				(*fi)->SetPaint(QColor(0, 0, 0, 0));
-				(*fi)->TextureUnwrap(tex, TextureSize, true, std::fabs(n.z) > 0.99 ? 1 : 2, AuMatrix4x4());
+				(*fi)->TextureUnwrap(tex, c_TextureSize, true, std::fabs(n.z) > 0.99 ? 1 : 2, AuMatrix4x4());
 				if(std::fabs(flat ? n.z : throughX ? n.x : n.y) > 0.9)
 					FitTexture(**fi, lo, hi);
 			}
@@ -1224,7 +1224,7 @@ namespace
 	{
 		for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
 		{
-			if(present.contains(pi.key()))
+			if(g_Present.contains(pi.key()))
 				continue;				// Existing walls keep their mapping; see RetextureCuts.
 			AuScPart* part = parts.value(pi.key());
 			const bool glass = part->Type() == AuScPart::Part_Window;
@@ -1241,7 +1241,7 @@ namespace
 				const int axis = std::fabs((*fi)->FaceNormal().z) > 0.99 ? 1 : 2;
 				// Glass gets a plain tint, as on shipped designs: every corner samples the same point of the texture.
 				const quint8 tex = glass && glassTexture >= 0 ? quint8(glassTexture) : (*fi)->TextureIndex();
-				(*fi)->TextureUnwrap(tex, glass ? GlassTextureSize : TextureSize, true, axis, AuMatrix4x4());
+				(*fi)->TextureUnwrap(tex, glass ? c_GlassTextureSize : c_TextureSize, true, axis, AuMatrix4x4());
 				if(!glass && IsFitted(**fi))
 				{
 					AuPoint lo, hi;
@@ -1255,28 +1255,28 @@ namespace
 		}
 	}
 
-	struct Face
+	struct AuAiFace
 	{
-		QVector<int> v;
-		int texture;
-		QColor paint;			// Optional "paint": "#aarrggbb".
-		bool fit;				// Optional "fit": one copy of the texture covers the face.
-		double glow;			// Optional "selfIllumination": 0 lit naturally, 1 fully self lit.
-		int effect;				// Optional "effect": a SURFACE_EFFECT.
+		QVector<int> m_V;
+		int m_Texture;
+		QColor m_Paint;			// Optional "paint": "#aarrggbb".
+		bool m_Fit;				// Optional "fit": one copy of the texture covers the face.
+		double m_Glow;			// Optional "selfIllumination": 0 lit naturally, 1 fully self lit.
+		int m_Effect;			// Optional "effect": a SURFACE_EFFECT.
 	};
 
-	bool ReadShape(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, RoomRefs& hulls, QString& error)
+	bool ReadShape(const QJsonObject& obj, AuScParts& parts, AuAiRoomRefs& rooms, AuAiRoomRefs& hulls, QString& error)
 	{
 		const QString type = obj.value("type").toString();
 		const bool solid = type != "mesh" && type != "room";			// Hulls and voids must be closed.
 		const int minElements = solid ? 4 : 1;
-		const int maxFaces = type == "roomVoid" ? MaxVoidFaces : MaxFaces;
+		const int maxFaces = type == "roomVoid" ? c_MaxVoidFaces : c_MaxFaces;
 
 		const QJsonArray vertexArray = obj.value("vertices").toArray();
 		const int minVertices = solid ? 4 : 3;
-		if(vertexArray.size() < minVertices || vertexArray.size() > MaxVertices)
+		if(vertexArray.size() < minVertices || vertexArray.size() > c_MaxVertices)
 		{
-			error = QString("needs %1 to %2 vertices").arg(minVertices).arg(MaxVertices);
+			error = QString("needs %1 to %2 vertices").arg(minVertices).arg(c_MaxVertices);
 			return false;
 		}
 		QVector<AuPoint> verts;
@@ -1285,11 +1285,11 @@ namespace
 			AuPoint p;
 			if(!ReadPoint(vertexArray[i], p))
 			{
-				error = QString("vertex %1 must be three numbers within +/-%2").arg(i).arg(MaxCoordinate);
+				error = QString("vertex %1 must be three numbers within +/-%2").arg(i).arg(c_MaxCoordinate);
 				return false;
 			}
 			for(int j=0; j<verts.size(); j++)
-				if(Length(Sub(p, verts[j])) < MinEdge)
+				if(Length(Sub(p, verts[j])) < c_MinEdge)
 				{
 					error = QString("vertices %1 and %2 are in the same place").arg(j).arg(i);
 					return false;
@@ -1303,7 +1303,7 @@ namespace
 			error = QString("needs %1 to %2 faces").arg(minElements).arg(maxFaces);
 			return false;
 		}
-		QVector<Face> faces;
+		QVector<AuAiFace> faces;
 		QVector<AuPoint> normals;
 		QHash<quint64, int> edges;		// Directed edge -> face.
 		QSet<int> used;
@@ -1318,15 +1318,15 @@ namespace
 				error = where + "must have 3 or 4 vertices";
 				return false;
 			}
-			Face face;
-			face.texture = f.value("texture").toInt(0);
-			if(face.texture < 0 || face.texture > 14)
+			AuAiFace face;
+			face.m_Texture = f.value("texture").toInt(0);
+			if(face.m_Texture < 0 || face.m_Texture > 14)
 			{
 				error = where + "has a texture slot outside 0 to 14";
 				return false;
 			}
-			face.fit = f.value("fit").toBool(false);
-			face.effect = EFF_None;
+			face.m_Fit = f.value("fit").toBool(false);
+			face.m_Effect = EFF_None;
 			if(f.contains("effect"))
 			{
 				const int index = AuAiImport::EffectNames().indexOf(f.value("effect").toString());
@@ -1335,20 +1335,20 @@ namespace
 					error = where + "has an unknown \"effect\"; use one of " + AuAiImport::EffectNames().join(", ");
 					return false;
 				}
-				face.effect = EFF_FTLDrive1 + index;
+				face.m_Effect = EFF_FTLDrive1 + index;
 			}
-			face.glow = f.value("selfIllumination").toDouble(-1);
+			face.m_Glow = f.value("selfIllumination").toDouble(-1);
 			if(!f.contains("selfIllumination"))
-				face.glow = 0;
-			else if(face.glow < 0 || face.glow > 1)
+				face.m_Glow = 0;
+			else if(face.m_Glow < 0 || face.m_Glow > 1)
 			{
 				error = where + "has a bad \"selfIllumination\"; use a number from 0 to 1";
 				return false;
 			}
 			if(f.contains("paint"))
 			{
-				face.paint = QColor(f.value("paint").toString());
-				if(!face.paint.isValid())
+				face.m_Paint = QColor(f.value("paint").toString());
+				if(!face.m_Paint.isValid())
 				{
 					error = where + "has a bad \"paint\" color; use \"#rrggbb\"";
 					return false;
@@ -1357,25 +1357,25 @@ namespace
 			for(int k=0; k<loop.size(); k++)
 			{
 				const int index = loop[k].toInt(-1);
-				if(index < 0 || index >= verts.size() || face.v.contains(index))
+				if(index < 0 || index >= verts.size() || face.m_V.contains(index))
 				{
 					error = where + "has a bad or repeated vertex index";
 					return false;
 				}
-				face.v.append(index);
+				face.m_V.append(index);
 				used.insert(index);
 			}
 
-			const int n = face.v.size();
+			const int n = face.m_V.size();
 			AuPoint normal(0, 0, 0);
 			for(int k=1; k+1<n; k++)
 			{
-				const AuPoint c = Cross(Sub(verts[face.v[k]], verts[face.v[0]]), Sub(verts[face.v[k+1]], verts[face.v[0]]));
+				const AuPoint c = Cross(Sub(verts[face.m_V[k]], verts[face.m_V[0]]), Sub(verts[face.m_V[k+1]], verts[face.m_V[0]]));
 				normal = AuPoint(normal.x + c.x, normal.y + c.y, normal.z + c.z);
-				volume += Dot(verts[face.v[0]], Cross(verts[face.v[k]], verts[face.v[k+1]])) / 6;
+				volume += Dot(verts[face.m_V[0]], Cross(verts[face.m_V[k]], verts[face.m_V[k+1]])) / 6;
 			}
 			const double len = Length(normal);
-			if(len < MinEdge * MinEdge)
+			if(len < c_MinEdge * c_MinEdge)
 			{
 				error = where + "has no area";
 				return false;
@@ -1383,10 +1383,10 @@ namespace
 			normal = AuPoint(normal.x / len, normal.y / len, normal.z / len);
 			for(int k=0; k<n; k++)
 			{
-				const AuPoint& a = verts[face.v[k]];
-				const AuPoint& b = verts[face.v[(k+1)%n]];
-				const AuPoint& c = verts[face.v[(k+2)%n]];
-				if(std::fabs(Dot(normal, Sub(a, verts[face.v[0]]))) > FlatTolerance)
+				const AuPoint& a = verts[face.m_V[k]];
+				const AuPoint& b = verts[face.m_V[(k+1)%n]];
+				const AuPoint& c = verts[face.m_V[(k+2)%n]];
+				if(std::fabs(Dot(normal, Sub(a, verts[face.m_V[0]]))) > c_FlatTolerance)
 				{
 					error = where + "is not flat";
 					return false;
@@ -1396,7 +1396,7 @@ namespace
 					error = where + "is not convex";
 					return false;
 				}
-				const quint64 key = (quint64(face.v[k]) << 32) | quint64(face.v[(k+1)%n]);
+				const quint64 key = (quint64(face.m_V[k]) << 32) | quint64(face.m_V[(k+1)%n]);
 				if(solid && edges.contains(key))
 				{
 					error = where + "disagrees with a neighbor's winding, or an edge is shared by more than two faces";
@@ -1457,14 +1457,14 @@ namespace
 		// The designer winds faces clockwise as seen from outside.
 		const bool counterClockwise = !solid || volume > 0;
 		AuScFaceList list;
-		QVector<WrapFace> wraps;
+		QVector<AuAiWrapFace> wraps;
 		for(int i=0; i<faces.size(); i++)
 		{
 			const AuPoint n = counterClockwise ? normals[i] : AuPoint(-normals[i].x, -normals[i].y, -normals[i].z);
 			QVector<AuScPoint> p;
-			for(int k=0; k<faces[i].v.size(); k++)
+			for(int k=0; k<faces[i].m_V.size(); k++)
 			{
-				const AuPoint& v = verts[faces[i].v[k]];
+				const AuPoint& v = verts[faces[i].m_V[k]];
 				p.append(AuScPoint(v.x, v.y, v.z, 0, 0, n));
 			}
 			if(counterClockwise)
@@ -1473,30 +1473,30 @@ namespace
 					? static_cast<AuScFace*>(new AuScFaceTri(p[0], p[1], p[2]))
 					: static_cast<AuScFace*>(new AuScFaceQuad(p[0], p[1], p[2], p[3]));
 			if(type == "roomVoid")
-				face->SetOpacity(VoidOpacity);	// Players never see voids, so they get no texture.
+				face->SetOpacity(c_VoidOpacity);	// Players never see voids, so they get no texture.
 			else
-				face->TextureUnwrap(quint8(faces[i].texture), TextureSize, false, 0, AuMatrix4x4());
-			if(type != "roomVoid" && faces[i].paint.isValid())
-				face->SetPaint(faces[i].paint);
-			if(type != "roomVoid" && faces[i].glow > 0)
-				face->SetSelfIllumination(float(faces[i].glow));
-			if(type != "roomVoid" && faces[i].effect != EFF_None)
-				face->SetEffect(SURFACE_EFFECT(faces[i].effect));
-			if(type != "roomVoid" && faces[i].fit)
+				face->TextureUnwrap(quint8(faces[i].m_Texture), c_TextureSize, false, 0, AuMatrix4x4());
+			if(type != "roomVoid" && faces[i].m_Paint.isValid())
+				face->SetPaint(faces[i].m_Paint);
+			if(type != "roomVoid" && faces[i].m_Glow > 0)
+				face->SetSelfIllumination(float(faces[i].m_Glow));
+			if(type != "roomVoid" && faces[i].m_Effect != EFF_None)
+				face->SetEffect(SURFACE_EFFECT(faces[i].m_Effect));
+			if(type != "roomVoid" && faces[i].m_Fit)
 			{
 				QVector<AuPoint> corners;
 				for(int k=0; k<int(p.size()); k++)
 					corners.append(p[k]);
-				fitted.append(corners);
+				g_Fitted.append(corners);
 			}
-			if(wrapLong && (type == "hull" || (type == "room" && std::fabs(face->FaceNormal().z) < 0.9)))
+			if(g_WrapLong && (type == "hull" || (type == "room" && std::fabs(face->FaceNormal().z) < 0.9)))
 			{
 				QVector<AuPoint> corners;
 				for(int k=0; k<int(p.size()); k++)
 					corners.append(p[k]);
-				WrapFace shape;
-				shape.corners = corners;
-				shape.normal = face->FaceNormal();
+				AuAiWrapFace shape;
+				shape.m_Corners = corners;
+				shape.m_Normal = face->FaceNormal();
 				wraps.append(shape);
 			}
 			list.AddFace(*face);
@@ -1528,7 +1528,7 @@ namespace
 			const quint16 id = AddPart(room, obj, parts, error);
 			const QString ref = obj.value("ref").toString();
 			if(id && !ref.isEmpty())
-				voidRefs.insert(ref, id);
+				g_VoidRefs.insert(ref, id);
 			return id;
 		}
 		if(type == "room")
@@ -1555,12 +1555,12 @@ namespace
 	{
 		if(!ReadPoint(obj.value("at"), at))
 		{
-			error = QString("needs \"at\", three numbers within +/-%1").arg(MaxCoordinate);
+			error = QString("needs \"at\", three numbers within +/-%1").arg(c_MaxCoordinate);
 			return false;
 		}
 		look = AuPoint(0, 1, 0);
-		if(obj.contains("look") && (!ReadPoint(obj.value("look"), look) || std::fabs(look.z) > MinEdge
-				|| Length(look) < MinEdge))
+		if(obj.contains("look") && (!ReadPoint(obj.value("look"), look) || std::fabs(look.z) > c_MinEdge
+				|| Length(look) < c_MinEdge))
 		{
 			error = "needs \"look\" to be a level direction, such as [0,1,0]";
 			return false;
@@ -1579,8 +1579,8 @@ namespace
 			AuPoint min, max;
 			if(((*pi)->IsConsole() || dynamic_cast<const AuScStation*>(*pi)) && (*pi)->ModelExtents(min, max)
 					&& min.z > at.z - 1 && min.z < at.z + 5.5
-					&& lo.x < max.x - MinEdge && hi.x > min.x + MinEdge
-					&& lo.y < max.y - MinEdge && hi.y > min.y + MinEdge)
+					&& lo.x < max.x - c_MinEdge && hi.x > min.x + c_MinEdge
+					&& lo.y < max.y - c_MinEdge && hi.y > min.y + c_MinEdge)
 			{
 				error = "overlaps another station or console";
 				return false;
@@ -1632,7 +1632,7 @@ namespace
 				error = "needs \"station\": helm, navigator, command, weapon, medic, transporter or powerRelay";
 			return false;
 		}
-		if(part == &helm && look.y < 1 - MinEdge)
+		if(part == &helm && look.y < 1 - c_MinEdge)
 		{
 			error = "is a helm, which must face forward: \"look\": [0,1,0]";
 			return false;
@@ -1647,7 +1647,7 @@ namespace
 
 	// A desk station: a screen and operator position, with a desk shaped to carry the screen and a stool. The shapes
 	// and offsets were measured from a desk station built by hand in the designer.
-	bool ReadDeskStation(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, RoomRefs& hulls, QString& error)
+	bool ReadDeskStation(const QJsonObject& obj, AuScParts& parts, AuAiRoomRefs& rooms, AuAiRoomRefs& hulls, QString& error)
 	{
 		AuPoint at, look;
 		if(!ReadPlacement(obj, at, look, error))
@@ -1759,7 +1759,7 @@ namespace
 					continue;
 				const AuPoint v0 = (*fi)->Vertex(0);
 				const double gap = Dot(Sub(p, v0), n);
-				if(gap < -FlatTolerance || gap > MaxScreenGap)
+				if(gap < -c_FlatTolerance || gap > c_MaxScreenGap)
 					continue;
 				const AuPoint q(p.x - n.x*gap, p.y - n.y*gap, p.z - n.z*gap);
 				int left = 0, right = 0;
@@ -1819,7 +1819,7 @@ namespace
 					"and 0.8 to 5.5 ft above the floor";
 			return false;
 		}
-		if(Dot(normal, Sub(AuPoint(at.x, at.y, at.z + SeatedEye), center)) <= 0)
+		if(Dot(normal, Sub(AuPoint(at.x, at.y, at.z + c_SeatedEye), center)) <= 0)
 		{
 			error = "has a screen that the seated operator cannot see; tilt it or move it";
 			return false;
@@ -1833,7 +1833,7 @@ namespace
 			if(!Backed(parts, p, normal))
 			{
 				error = QString("has a screen with nothing under it: list a mesh before the station with a flat face "
-						"up to %1 ft behind the whole screen").arg(MaxScreenGap);
+						"up to %1 ft behind the whole screen").arg(c_MaxScreenGap);
 				return false;
 			}
 		}
@@ -1857,8 +1857,8 @@ namespace
 	{
 		const QJsonArray list = obj.value("corners").toArray();
 		AuPoint facing;
-		bool good = list.size() == 4 && ReadPoint(obj.value("facing"), facing) && std::fabs(facing.z) <= MinEdge
-				&& Length(facing) >= MinEdge;
+		bool good = list.size() == 4 && ReadPoint(obj.value("facing"), facing) && std::fabs(facing.z) <= c_MinEdge
+				&& Length(facing) >= c_MinEdge;
 		for(int i=0; good && i<4; i++)
 			good = ReadPoint(list[i], corners[i]);
 		if(good)
@@ -1868,8 +1868,8 @@ namespace
 			for(int i=0; good && i<4; i++)
 			{
 				const AuPoint a = Sub(corners[(i+1)%4], corners[i]), b = Sub(corners[(i+2)%4], corners[(i+1)%4]);
-				good = std::fabs(Dot(Sub(corners[i], corners[0]), facing)) <= FlatTolerance
-						&& Length(a) >= MinEdge && Dot(Cross(a, b), facing) > 1e-4;
+				good = std::fabs(Dot(Sub(corners[i], corners[0]), facing)) <= c_FlatTolerance
+						&& Length(a) >= c_MinEdge && Dot(Cross(a, b), facing) > 1e-4;
 			}
 		}
 		if(!good)
@@ -1905,7 +1905,7 @@ namespace
 			return false;
 		AuPoint wall, facing;
 		if(!ReadPoint(obj.value("center"), wall) || !ReadPoint(obj.value("facing"), facing)
-				|| std::fabs(facing.z) > MinEdge || Length(facing) < MinEdge)
+				|| std::fabs(facing.z) > c_MinEdge || Length(facing) < c_MinEdge)
 		{
 			error = "needs \"center\", a point on a wall, and \"facing\", a level direction out of that wall";
 			return false;
@@ -1947,7 +1947,7 @@ namespace
 				panel = &alert;
 			else if(shown == "lifeSupport")
 			{
-				const quint16 room = voidRefs.value(obj.value("room").toString());
+				const quint16 room = g_VoidRefs.value(obj.value("room").toString());
 				if(!room || parts.value(room)->GroupName().isEmpty())
 				{
 					error = "needs \"room\", the \"ref\" of a room void listed before it that has a \"group\"";
@@ -1995,7 +1995,7 @@ namespace
 		}
 		else if(system == "weapon")
 		{
-			const quint16 station = weaponRefs.value(obj.value("station").toString());
+			const quint16 station = g_WeaponRefs.value(obj.value("station").toString());
 			if(!station)
 			{
 				error = "needs \"station\", the \"ref\" of a weapon station listed before it";
@@ -2012,7 +2012,7 @@ namespace
 
 		const AuPoint up(0, 0, 1);
 		const AuPoint across = Cross(up, facing);
-		const AuPoint center(wall.x + facing.x*PanelLift, wall.y + facing.y*PanelLift, wall.z);
+		const AuPoint center(wall.x + facing.x*c_PanelLift, wall.y + facing.y*c_PanelLift, wall.z);
 		for(int i=0; i<5; i++)
 		{
 			const double a = i ? (i & 1 ? 0.49 : -0.49) * width : 0, b = i ? (i > 2 ? 0.49 : -0.49) * height : 0;
@@ -2027,7 +2027,7 @@ namespace
 		const AuPoint corner1(center.x - across.x*width/2, center.y - across.y*width/2, center.z - height/2);
 		const AuPoint corner2(center.x + across.x*width/2, center.y + across.y*width/2, center.z + height/2);
 		// The space in front of the panel, where someone stands to use it.
-		const AuPoint front(center.x + facing.x*PanelStandOff, center.y + facing.y*PanelStandOff, center.z);
+		const AuPoint front(center.x + facing.x*c_PanelStandOff, center.y + facing.y*c_PanelStandOff, center.z);
 		const AuPoint lo(std::min(corner1.x, std::min(corner2.x, front.x)), std::min(corner1.y, std::min(corner2.y, front.y)),
 				corner1.z);
 		const AuPoint hi(std::max(corner1.x, std::max(corner2.x, front.x)), std::max(corner1.y, std::max(corner2.y, front.y)),
@@ -2038,8 +2038,8 @@ namespace
 			AuPoint min, max;
 			if(!FaceExtents(**pi, min, max))
 				continue;
-			const bool overlaps = lo.x < max.x - MinEdge && hi.x > min.x + MinEdge && lo.y < max.y - MinEdge
-					&& hi.y > min.y + MinEdge && lo.z < max.z - MinEdge && hi.z > min.z + MinEdge;
+			const bool overlaps = lo.x < max.x - c_MinEdge && hi.x > min.x + c_MinEdge && lo.y < max.y - c_MinEdge
+					&& hi.y > min.y + c_MinEdge && lo.z < max.z - c_MinEdge && hi.z > min.z + c_MinEdge;
 			if(overlaps && ((*pi)->IsDoor() || (*pi)->IsConsole() || dynamic_cast<const AuScScreen*>(*pi)))
 			{
 				error = "is in front of or behind a door, station or other panel";
@@ -2053,7 +2053,7 @@ namespace
 		}
 		if(anyVoid && !inVoid)
 		{
-			error = QString("needs a room void %1 ft in front of it, so someone can stand there").arg(PanelStandOff);
+			error = QString("needs a room void %1 ft in front of it, so someone can stand there").arg(c_PanelStandOff);
 			return false;
 		}
 		panel->MakeScreen(corner1, corner2, AuMatrix4x4(center, across, up));
@@ -2070,7 +2070,7 @@ namespace
 			for(int i=0; i<4; i++)
 			{
 				const AuPoint& c = corners[order[i]];
-				q[i] = AuScPoint(c.x + facing.x*PanelLift, c.y + facing.y*PanelLift, c.z, u[i], v[i], facing);
+				q[i] = AuScPoint(c.x + facing.x*c_PanelLift, c.y + facing.y*c_PanelLift, c.z, u[i], v[i], facing);
 			}
 			AuScFaceList face;
 			face.append(new AuScFaceQuad(q[0], q[1], q[2], q[3]));
@@ -2120,18 +2120,18 @@ namespace
 			AuPoint min, max;
 			if(!(*pi)->ModelExtents(min, max))
 				continue;
-			const bool across = lo.x < max.x - MinEdge && hi.x > min.x + MinEdge && lo.y < max.y - MinEdge
-					&& hi.y > min.y + MinEdge;
-			if(across && (*pi)->IsBerth() && std::fabs(min.z - at.z) < BunkSpacing)
+			const bool across = lo.x < max.x - c_MinEdge && hi.x > min.x + c_MinEdge && lo.y < max.y - c_MinEdge
+					&& hi.y > min.y + c_MinEdge;
+			if(across && (*pi)->IsBerth() && std::fabs(min.z - at.z) < c_BunkSpacing)
 			{
-				error = QString("overlaps another berth; stacked bunks need %1 ft between them").arg(BunkSpacing);
+				error = QString("overlaps another berth; stacked bunks need %1 ft between them").arg(c_BunkSpacing);
 				return false;
 			}
 			if(!(*pi)->IsRoomVoid() || (*pi)->AssociatedPartId())
 				continue;
 			anyVoid = true;
-			inVoid = inVoid || (lo.x > min.x - MinEdge && hi.x < max.x + MinEdge && lo.y > min.y - MinEdge
-					&& hi.y < max.y + MinEdge && at.z > min.z - MinEdge && at.z < max.z - 1);
+			inVoid = inVoid || (lo.x > min.x - c_MinEdge && hi.x < max.x + c_MinEdge && lo.y > min.y - c_MinEdge
+					&& hi.y < max.y + c_MinEdge && at.z > min.z - c_MinEdge && at.z < max.z - 1);
 		}
 		if(anyVoid && !inVoid)
 		{
@@ -2142,7 +2142,7 @@ namespace
 		const quint16 id = AddPart(*berth, obj, parts, error);
 		const QString ref = obj.value("ref").toString();
 		if(id && !ref.isEmpty())
-			berthRefs.insert(ref, id);
+			g_BerthRefs.insert(ref, id);
 		return id;
 	}
 
@@ -2164,8 +2164,8 @@ namespace
 			if(!(*pi)->IsRoomVoid() || (*pi)->AssociatedPartId() || !(*pi)->ModelExtents(min, max))
 				continue;
 			anyVoid = true;
-			inVoid = inVoid || (lo.x > min.x - MinEdge && hi.x < max.x + MinEdge && lo.y > min.y - MinEdge
-					&& hi.y < max.y + MinEdge && at.z > min.z - MinEdge && at.z < max.z - 1);
+			inVoid = inVoid || (lo.x > min.x - c_MinEdge && hi.x < max.x + c_MinEdge && lo.y > min.y - c_MinEdge
+					&& hi.y < max.y + c_MinEdge && at.z > min.z - c_MinEdge && at.z < max.z - 1);
 		}
 		if(anyVoid && !inVoid)
 		{
@@ -2207,7 +2207,7 @@ namespace
 		QJsonObject mesh = obj.value(name).toObject();
 		mesh["type"] = "mesh";
 		AuScParts scratch;
-		RoomRefs rooms, hulls;
+		AuAiRoomRefs rooms, hulls;
 		QString why;
 		if(!ReadShape(mesh, scratch, rooms, hulls, why) || scratch.empty())
 		{
@@ -2248,7 +2248,7 @@ namespace
 		const QJsonObject gunner = obj.value("gunner").toObject();
 		AuPoint at, wall, facing;
 		if(!ReadPoint(gunner.value("at"), at) || !ReadPoint(gunner.value("screen"), wall)
-				|| !ReadPoint(gunner.value("facing"), facing) || std::fabs(facing.z) > MinEdge || Length(facing) < MinEdge)
+				|| !ReadPoint(gunner.value("facing"), facing) || std::fabs(facing.z) > c_MinEdge || Length(facing) < c_MinEdge)
 		{
 			error = "needs \"gunner\": {\"at\": seat on the floor, \"screen\": a point on a wall, \"facing\": out of that wall}";
 			return false;
@@ -2258,7 +2258,7 @@ namespace
 		const double width = gunner.value("width").toDouble(3), height = gunner.value("height").toDouble(2);
 		const AuPoint up(0, 0, 1);
 		const AuPoint across = Cross(up, facing);
-		const AuPoint center(wall.x + facing.x*PanelLift, wall.y + facing.y*PanelLift, wall.z);
+		const AuPoint center(wall.x + facing.x*c_PanelLift, wall.y + facing.y*c_PanelLift, wall.z);
 		const double ahead = -Dot(Sub(center, at), facing);
 		if(width < 0.5 || width > 6 || height < 0.5 || height > 4 || ahead < 1 || ahead > 5
 				|| std::fabs(Dot(Sub(center, at), across)) > 1)
@@ -2306,7 +2306,7 @@ namespace
 	{
 		AuPoint wall, facing;
 		if(!ReadPoint(obj.value("center"), wall) || !ReadPoint(obj.value("facing"), facing)
-				|| std::fabs(facing.z) > MinEdge || Length(facing) < MinEdge)
+				|| std::fabs(facing.z) > c_MinEdge || Length(facing) < c_MinEdge)
 		{
 			error = "needs \"center\", a point on a surface, and \"facing\", a level direction out of it";
 			return false;
@@ -2340,7 +2340,7 @@ namespace
 		}
 		const AuPoint up(0, 0, 1);
 		const AuPoint across = Cross(up, facing);
-		const AuPoint center(wall.x + facing.x*PanelLift, wall.y + facing.y*PanelLift, wall.z);
+		const AuPoint center(wall.x + facing.x*c_PanelLift, wall.y + facing.y*c_PanelLift, wall.z);
 		for(int i=0; i<5; i++)
 		{
 			const double a = i ? (i & 1 ? 0.49 : -0.49) * width : 0, b = i ? (i > 2 ? 0.49 : -0.49) * height : 0;
@@ -2441,7 +2441,7 @@ namespace
 		if(spot)
 		{
 			AuPoint aim;
-			if(!ReadPoint(obj.value("aim"), aim) || Length(Cross(AuPoint(0, 0, 1), aim)) < MinEdge)
+			if(!ReadPoint(obj.value("aim"), aim) || Length(Cross(AuPoint(0, 0, 1), aim)) < c_MinEdge)
 			{
 				error = "needs \"aim\" to be a direction that is not straight up or down";
 				return false;
@@ -2520,7 +2520,7 @@ namespace
 		return true;
 	}
 
-	const double PathSnap = 2;		// Feet within which a walk path end is taken to mean a doorway's path end.
+	const double c_PathSnap = 2;	// Feet within which a walk path end is taken to mean a doorway's path end.
 
 	// The game routes crew along walk paths that meet end to end exactly. Each door brings its own path through the
 	// doorway, so ends written close to those are moved onto them, and then every path must belong to one network.
@@ -2530,8 +2530,8 @@ namespace
 		if(!obj.contains("vertices"))
 		{
 			AuPoint lo, hi;
-			if(!ReadPoint(obj.value("min"), lo) || !ReadPoint(obj.value("max"), hi) || hi.x - lo.x < MinEdge
-					|| hi.y - lo.y < MinEdge || hi.z - lo.z < MinEdge)
+			if(!ReadPoint(obj.value("min"), lo) || !ReadPoint(obj.value("max"), hi) || hi.x - lo.x < c_MinEdge
+					|| hi.y - lo.y < c_MinEdge || hi.z - lo.z < c_MinEdge)
 			{
 				error = "needs \"min\" and \"max\" of a box, or \"vertices\" and \"faces\"";
 				return false;
@@ -2543,7 +2543,7 @@ namespace
 		shape.insert("type", QString(kind));
 		shape.remove("ref");
 		AuScParts temp;
-		RoomRefs rooms, hulls;
+		AuAiRoomRefs rooms, hulls;
 		if(!ReadShape(shape, temp, rooms, hulls, error))
 			return false;
 		temp.cbegin().value()->Faces(faces);
@@ -2555,7 +2555,7 @@ namespace
 	{
 		if(!obj.contains("door"))
 			return true;
-		const quint16 id = doorRefs.value(obj.value("door").toString());
+		const quint16 id = g_DoorRefs.value(obj.value("door").toString());
 		const QString when = obj.value("when").toString("open");
 		if(!id || (when != "open" && when != "closed"))
 		{
@@ -2599,22 +2599,22 @@ namespace
 		AuScFaceList faces;
 		if(!ReadSolidFaces(obj, "roomVoid", faces, error))
 			return false;
-		faces.SetOpacity(VoidOpacity);
+		faces.SetOpacity(c_VoidOpacity);
 		AuScHullVoid hole;
 		hole.AddFaces(faces);
 		return LinkToDoor(hole, obj, error) && AddPart(hole, obj, parts, error);
 	}
 
 	// A door lying flat between the ceiling of one room and the floor of the room above.
-	bool ReadHatch(const QJsonObject& obj, AuScParts& parts, const RoomRefs& rooms, QString& error)
+	bool ReadHatch(const QJsonObject& obj, AuScParts& parts, const AuAiRoomRefs& rooms, QString& error)
 	{
 		const QJsonArray walls = obj.value("walls").toArray();
 		const quint16 below = rooms.value(walls.at(0).toString());
 		const quint16 above = rooms.value(walls.at(1).toString());
 		AuPoint lo, hi;
 		if(walls.size() != 2 || !below || !above || below == above || !ReadPoint(obj.value("min"), lo)
-				|| !ReadPoint(obj.value("max"), hi) || hi.x - lo.x < 3 || hi.y - lo.y < 3 || hi.z - lo.z < MinEdge
-				|| hi.z - lo.z > MaxDoorThickness)
+				|| !ReadPoint(obj.value("max"), hi) || hi.x - lo.x < 3 || hi.y - lo.y < 3 || hi.z - lo.z < c_MinEdge
+				|| hi.z - lo.z > c_MaxDoorThickness)
 		{
 			error = "needs \"walls\" naming the room below and the room above, and \"min\" and \"max\" of a box at least "
 					"3 x 3 ft that passes through the ceiling of one and the floor of the other";
@@ -2664,7 +2664,7 @@ namespace
 				error = "has a texture slot outside 0 to 14";
 				return false;
 			}
-			doorTextures.insert(doorId, slot);
+			g_DoorTextures.insert(doorId, slot);
 		}
 		parts.value(doorId)->SetState(AuScDoor::Closed);
 		parts.value(doorId)->SetGroupName(obj.value("group").toString().left(64));
@@ -2672,7 +2672,7 @@ namespace
 				Qt::PartiallyChecked, Qt::PartiallyChecked, Qt::PartiallyChecked);
 		NoteDoorRef(obj, doorId);
 		AuScFaceList faces = Box(AuPoint(lo.x + 0.25, lo.y + 0.25, lo.z - 1), AuPoint(hi.x - 0.25, hi.y - 0.25, hi.z + 0.2));
-		faces.SetOpacity(VoidOpacity);
+		faces.SetOpacity(c_VoidOpacity);
 		AuScRoomVoid passage;
 		passage.AddFaces(faces);
 		if(!SetGravity(passage, obj, error))
@@ -2683,7 +2683,7 @@ namespace
 
 	// Gives a lift one more stop: the car moved by the stop's "offset" from where it was drawn, a landing door cut where
 	// the car's opening "lo".."hi" then comes, and that door's void and walk path.
-	bool AddLiftStop(const QJsonObject& obj, const QJsonObject& stop, AuScParts& parts, const RoomRefs& rooms,
+	bool AddLiftStop(const QJsonObject& obj, const QJsonObject& stop, AuScParts& parts, const AuAiRoomRefs& rooms,
 			quint16 liftId, const AuPoint& lo, const AuPoint& hi, quint16& pathId, QString& error)
 	{
 		const bool throughX = hi.x - lo.x < hi.y - lo.y;
@@ -2739,16 +2739,16 @@ namespace
 		NoteDoorRef(stop, doorId);
 
 		const double mid = throughX ? (at.x + to.x) / 2 : (at.y + to.y) / 2;
-		const double reach = thickness / 2 + DoorReach;
+		const double reach = thickness / 2 + c_DoorReach;
 		const double out = mid > (throughX ? (roomMin.x + roomMax.x) / 2 : (roomMin.y + roomMax.y) / 2) ? 1 : -1;
 		AuScRoomVoid passage;
-		passage.AddFaces(Passage(at, to, throughX, mid - out * reach, mid + out * reach, CharacterInset));
+		passage.AddFaces(Passage(at, to, throughX, mid - out * reach, mid + out * reach, c_CharacterInset));
 		if(!SetGravity(passage, obj, error))
 			return false;
 		passage.SetAssociatedPart(doorId, AuScDoor::Open);
 		if(!AddPart(passage, obj, parts, error))
 			return false;
-		AuPoint from((at.x + to.x) / 2, (at.y + to.y) / 2, at.z + CharacterInset);
+		AuPoint from((at.x + to.x) / 2, (at.y + to.y) / 2, at.z + c_CharacterInset);
 		AuPoint end(from);
 		(throughX ? from.x : from.y) = mid - out * reach;		// Landing side.
 		(throughX ? end.x : end.y) = mid + out * reach;		// Inside the car.
@@ -2762,7 +2762,7 @@ namespace
 	}
 
 	// A car, the opening in its side, and the stops it travels between, each with a landing door of the same name.
-	bool ReadTurboLift(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, RoomRefs& hulls, QString& error)
+	bool ReadTurboLift(const QJsonObject& obj, AuScParts& parts, AuAiRoomRefs& rooms, AuAiRoomRefs& hulls, QString& error)
 	{
 		QJsonObject car = obj.value("car").toObject();
 		QJsonObject inside = obj.value("void").toObject();
@@ -2782,16 +2782,16 @@ namespace
 		}
 		const bool throughX = hi.x - lo.x < hi.y - lo.y;
 		const double thickness = throughX ? hi.x - lo.x : hi.y - lo.y;
-		if(thickness < MinEdge || thickness > MaxDoorThickness || (throughX ? hi.y - lo.y : hi.x - lo.x) < MinDoorWidth
-				|| hi.z - lo.z < MinDoorHeight)
+		if(thickness < c_MinEdge || thickness > c_MaxDoorThickness || (throughX ? hi.y - lo.y : hi.x - lo.x) < c_MinDoorWidth
+				|| hi.z - lo.z < c_MinDoorHeight)
 		{
-			error = QString("needs a \"door\" box at least %1 ft wide and %2 ft high").arg(MinDoorWidth).arg(MinDoorHeight);
+			error = QString("needs a \"door\" box at least %1 ft wide and %2 ft high").arg(c_MinDoorWidth).arg(c_MinDoorHeight);
 			return false;
 		}
 
 		// Build the lift exactly as Make Turbo Lift does, from a room, its void and a door jig.
 		AuScParts temp;
-		RoomRefs tempRooms, tempHulls;
+		AuAiRoomRefs tempRooms, tempHulls;
 		if(!ReadShape(car, temp, tempRooms, tempHulls, error))
 			return false;
 		const quint16 carId = parts.AddPart(*temp.cbegin().value());
@@ -2800,7 +2800,7 @@ namespace
 			return false;
 		const quint16 voidId = parts.AddPart(*temp.cbegin().value());
 		AuScDoorJig jig;
-		jig.AddFaces(Box(AuPoint(lo.x, lo.y, lo.z + DoorSill), hi));
+		jig.AddFaces(Box(AuPoint(lo.x, lo.y, lo.z + c_DoorSill), hi));
 		const quint16 jigId = AddPart(jig, obj, parts, error);
 		AuScSelection make;
 		make.insert(carId, AuScSelectInfo());
@@ -2839,14 +2839,14 @@ namespace
 			links.append(pathId);
 		}
 		static_cast<AuScLift*>(parts.value(liftId))->SetStop(firstStop);
-		liftLinks.append(links);
+		g_LiftLinks.append(links);
 		return true;
 	}
 
 	// One more stop for a lift the design already has, named in "refs".
-	bool ReadLiftStop(const QJsonObject& obj, AuScParts& parts, const RoomRefs& rooms, QString& error)
+	bool ReadLiftStop(const QJsonObject& obj, AuScParts& parts, const AuAiRoomRefs& rooms, QString& error)
 	{
-		const quint16 liftId = liftRefs.value(obj.value("lift").toString());
+		const quint16 liftId = g_LiftRefs.value(obj.value("lift").toString());
 		if(!liftId)
 		{
 			error = "needs \"lift\" to be a turbo lift named in \"refs\"";
@@ -2876,13 +2876,13 @@ namespace
 			error = "names a lift without a door jig, so where its door belongs is not known";
 			return false;
 		}
-		lo.z -= DoorSill;
+		lo.z -= c_DoorSill;
 		quint16 pathId = 0;
 		if(!AddLiftStop(obj, obj, parts, rooms, liftId, lo, hi, pathId, error))
 			return false;
 		if(!was.isEmpty())
 			static_cast<AuScLift*>(parts.value(liftId))->SetStop(was);
-		liftSeeds.insert(pathId);		// The lift itself leads there.
+		g_LiftSeeds.insert(pathId);		// The lift itself leads there.
 		return true;
 	}
 
@@ -2897,25 +2897,25 @@ namespace
 	{
 		AuPoint bottom, top, facing;
 		if(!ReadPoint(obj.value("bottom"), bottom) || !ReadPoint(obj.value("top"), top) || top.z - bottom.z < 1
-				|| !ReadPoint(obj.value("facing"), facing) || std::fabs(facing.z) > MinEdge || Length(facing) < MinEdge)
+				|| !ReadPoint(obj.value("facing"), facing) || std::fabs(facing.z) > c_MinEdge || Length(facing) < c_MinEdge)
 		{
 			error = "needs \"bottom\", \"top\" above it, and a level \"facing\" direction for a person on the ladder";
 			return false;
 		}
 		const double len = Length(facing);
-		const AuPoint foot(bottom.x, bottom.y, bottom.z + LadderFoot), head(top.x, top.y, top.z + LadderHead);
+		const AuPoint foot(bottom.x, bottom.y, bottom.z + c_LadderFoot), head(top.x, top.y, top.z + c_LadderHead);
 		// Crew often hang up on ladders, so one is only a way between decks if the file asks for that. Its foot still
 		// joins the walk paths: a ladder joined to nothing strands any crew member for whom it is the nearest path.
 		const bool crew = obj.value("crew").toBool(false);
-		ladderEnds << qMakePair(bottom, foot);
+		g_LadderEnds << qMakePair(bottom, foot);
 		if(crew)
-			ladderEnds << qMakePair(top, head);
+			g_LadderEnds << qMakePair(top, head);
 		else
-			playerTops << head;
+			g_PlayerTops << head;
 		quint16 hatch = 0;
 		if(obj.contains("hatch"))
 		{
-			hatch = doorRefs.value(obj.value("hatch").toString());
+			hatch = g_DoorRefs.value(obj.value("hatch").toString());
 			if(!hatch)
 			{
 				error = "needs \"hatch\" to be the \"ref\" of a hatch listed before it";
@@ -2927,7 +2927,7 @@ namespace
 		// under the upper deck are linked to the hatch, so the ladder can be taken from below while it is closed.
 		QVector<AuPoint> joints;
 		joints << foot;
-		const double under = top.z - LadderUnder, over = top.z + LadderOver;
+		const double under = top.z - c_LadderUnder, over = top.z + c_LadderOver;
 		if(under > foot.z + 0.5)
 			joints << Between(foot, head, under);
 		if(over > joints.last().z + 0.5)
@@ -2938,19 +2938,19 @@ namespace
 			AuScPathLadder path;
 			path.MakePath(joints[i-1], joints[i]);
 			path.SetFacing(AuPoint(facing.x / len, facing.y / len, 0));
-			if(hatch && joints[i].z > under + MinEdge)
+			if(hatch && joints[i].z > under + c_MinEdge)
 				path.SetAssociatedPart(hatch, AuScDoor::Open);
 			const quint16 id = AddPart(path, obj, parts, error);
 			if(!id)
 				return false;
 			if(!crew)
-				playerLadders.insert(id);
+				g_PlayerLadders.insert(id);
 		}
 		return true;
 	}
 
 	// Visible steps along a ramp that the room void's floor provides, and the walk path up them.
-	bool ReadStairs(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, RoomRefs& hulls, QString& error)
+	bool ReadStairs(const QJsonObject& obj, AuScParts& parts, AuAiRoomRefs& rooms, AuAiRoomRefs& hulls, QString& error)
 	{
 		AuPoint from, to;
 		const double width = obj.value("width").toDouble(4);
@@ -3004,7 +3004,7 @@ namespace
 		if(!ReadShape(mesh, parts, rooms, hulls, error))
 			return false;
 		AuScPathWalk path;
-		path.MakePath(AuPoint(from.x, from.y, from.z + CharacterInset), AuPoint(to.x, to.y, to.z + CharacterInset));
+		path.MakePath(AuPoint(from.x, from.y, from.z + c_CharacterInset), AuPoint(to.x, to.y, to.z + c_CharacterInset));
 		return AddPart(path, obj, parts, error);
 	}
 
@@ -3015,12 +3015,12 @@ namespace
 		QVector<AuPoint> doorEnds;
 		for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
 		{
-			if(!(*pi)->IsPath() || present.contains(pi.key()))
+			if(!(*pi)->IsPath() || g_Present.contains(pi.key()))
 				continue;
 			all.append(pi.key());
 			const AuScPathSeg seg = (*pi)->PathSegment(0);
 			AuScParts::const_iterator door = parts.constFind((*pi)->AssociatedPartId());
-			if(playerLadders.contains(pi.key()))
+			if(g_PlayerLadders.contains(pi.key()))
 				continue;			// Walk paths are only led to its foot, below.
 			if((door != parts.cend() && (*door)->IsDoor()) || (*pi)->Type() != AuScPart::Part_PathWalk)
 				doorEnds << seg.Loc1() << seg.Loc2();
@@ -3044,12 +3044,12 @@ namespace
 			AuPoint ends[2] = { seg.Loc1(), seg.Loc2() };
 			for(int e=0; e<2; e++)
 			{
-				double nearest = PathSnap;
+				double nearest = c_PathSnap;
 				AuPoint to = ends[e];
 				// A walk path drawn to a ladder, at any height up to its end, is led to that end.
-				typedef QPair<AuPoint, AuPoint> LadderEnd;
-				foreach(const LadderEnd& l, ladderEnds)
-					if(std::hypot(ends[e].x - l.first.x, ends[e].y - l.first.y) < 1 && ends[e].z > l.first.z - MinEdge
+				typedef QPair<AuPoint, AuPoint> AuAiLadderEnd;
+				foreach(const AuAiLadderEnd& l, g_LadderEnds)
+					if(std::hypot(ends[e].x - l.first.x, ends[e].y - l.first.y) < 1 && ends[e].z > l.first.z - c_MinEdge
 							&& ends[e].z < l.second.z + 1)
 					{
 						ends[e] = to = l.second;
@@ -3066,14 +3066,14 @@ namespace
 				}
 				ends[e] = to;
 			}
-			foreach(const AuPoint& t, playerTops)
-				if(Length(Sub(t, ends[0])) < MinEdge || Length(Sub(t, ends[1])) < MinEdge)
+			foreach(const AuPoint& t, g_PlayerTops)
+				if(Length(Sub(t, ends[0])) < c_MinEdge || Length(Sub(t, ends[1])) < c_MinEdge)
 				{
 					error = "A walk path reaches the top of a ladder that is not a crew route. End it short of the ladder, "
 							"or give the ladder \"crew\": true.";
 					return false;
 				}
-			if(Length(Sub(ends[0], ends[1])) >= MinEdge)
+			if(Length(Sub(ends[0], ends[1])) >= c_MinEdge)
 				static_cast<AuScPathWalk*>(parts.value(id))->MakePath(ends[0], ends[1]);
 		}
 
@@ -3093,7 +3093,7 @@ namespace
 						reached.insert(id);
 					}
 		foreach(quint16 id, all)
-			if(liftSeeds.contains(id) && !reached.contains(id))
+			if(g_LiftSeeds.contains(id) && !reached.contains(id))
 			{
 				todo.append(id);
 				reached.insert(id);
@@ -3103,7 +3103,7 @@ namespace
 			const quint16 current = todo.takeLast();
 			const AuScPathSeg seg = parts.value(current)->PathSegment(0);
 			QList<quint16> ridden;
-			foreach(const QList<quint16>& link, liftLinks)
+			foreach(const QList<quint16>& link, g_LiftLinks)
 				if(link.contains(current))
 					ridden += link;
 			foreach(quint16 id, all)
@@ -3150,8 +3150,8 @@ namespace
 			for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
 			{
 				AuPoint min, max;
-				if(IsParking(**pi) && FaceExtents(**pi, min, max) && lo.x < max.x - MinEdge && hi.x > min.x + MinEdge
-						&& lo.y < max.y - MinEdge && hi.y > min.y + MinEdge && std::fabs(lo.z - min.z) < 1)
+				if(IsParking(**pi) && FaceExtents(**pi, min, max) && lo.x < max.x - c_MinEdge && hi.x > min.x + c_MinEdge
+						&& lo.y < max.y - c_MinEdge && hi.y > min.y + c_MinEdge && std::fabs(lo.z - min.z) < 1)
 				{
 					error = "overlaps another parking spot or launch pad";
 					return false;
@@ -3266,8 +3266,8 @@ namespace
 		if(!ReadPlacement(obj, at, look, error))
 			return false;
 		AuScSpaceVehicleLandingSystem system;
-		const double length = obj.value("length").toDouble(RunwayMarker);
-		const double width = obj.value("width").toDouble(RunwayMarker / 2);
+		const double length = obj.value("length").toDouble(c_RunwayMarker);
+		const double width = obj.value("width").toDouble(c_RunwayMarker / 2);
 		if(length < 5 || width < 5 || length > system.IconFore() || width > system.IconLeft() + system.IconRight())
 		{
 			error = "needs \"length\" and \"width\" of at least 5 ft, no bigger than the designer's own runway";
@@ -3302,7 +3302,7 @@ namespace
 		const double fold = obj.value("fold").toDouble(90);
 		const int steps = obj.value("steps").toInt(3);
 		if(boxes.isEmpty() || boxes.size() > 16 || !ReadPoint(obj.value("pivot"), pivot)
-				|| !ReadPoint(obj.value("axis"), axis) || Length(axis) < MinEdge)
+				|| !ReadPoint(obj.value("axis"), axis) || Length(axis) < c_MinEdge)
 		{
 			error = "needs 1 to 16 \"boxes\", and a hinge given by \"pivot\" and \"axis\"";
 			return false;
@@ -3324,8 +3324,8 @@ namespace
 				const QJsonObject box = value.toObject();
 				AuPoint lo, hi;
 				const QColor paint(box.value("paint").toString("#5a6068"));
-				if(!ReadPoint(box.value("min"), lo) || !ReadPoint(box.value("max"), hi) || hi.x - lo.x < MinEdge
-						|| hi.y - lo.y < MinEdge || hi.z - lo.z < MinEdge || !paint.isValid())
+				if(!ReadPoint(box.value("min"), lo) || !ReadPoint(box.value("max"), hi) || hi.x - lo.x < c_MinEdge
+						|| hi.y - lo.y < c_MinEdge || hi.z - lo.z < c_MinEdge || !paint.isValid())
 				{
 					error = "needs each of its \"boxes\" to have \"min\", \"max\" and optionally \"paint\"";
 					return false;
@@ -3395,7 +3395,7 @@ namespace
 	{
 		AuPoint wall, facing;
 		if(!ReadPoint(obj.value("center"), wall) || !ReadPoint(obj.value("facing"), facing)
-				|| std::fabs(facing.z) > MinEdge || Length(facing) < MinEdge)
+				|| std::fabs(facing.z) > c_MinEdge || Length(facing) < c_MinEdge)
 		{
 			error = "needs \"center\", a point on a surface, and \"facing\", a level direction out of it";
 			return false;
@@ -3403,7 +3403,7 @@ namespace
 		const double len = Length(facing);
 		facing = AuPoint(facing.x / len, facing.y / len, 0);
 		across = Cross(AuPoint(0, 0, 1), facing);
-		center = AuPoint(wall.x + facing.x*PanelLift, wall.y + facing.y*PanelLift, wall.z);
+		center = AuPoint(wall.x + facing.x*c_PanelLift, wall.y + facing.y*c_PanelLift, wall.z);
 		for(int i=0; i<5; i++)
 		{
 			const double a = i ? (i & 1 ? 0.49 : -0.49) * width : 0, b = i ? (i > 2 ? 0.49 : -0.49) * height : 0;
@@ -3419,7 +3419,7 @@ namespace
 	// The plate that shows the name of whoever a berth is assigned to.
 	bool ReadBerthName(const QJsonObject& obj, AuScParts& parts, QString& error)
 	{
-		const quint16 berth = berthRefs.value(obj.value("berth").toString());
+		const quint16 berth = g_BerthRefs.value(obj.value("berth").toString());
 		if(!berth)
 		{
 			error = "needs \"berth\", the \"ref\" of a berth listed before it";
@@ -3495,7 +3495,7 @@ namespace
 		return AddMarker(table, obj, at, look, parts, error);
 	}
 
-	bool ReadPart(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, RoomRefs& hulls, QString& error)
+	bool ReadPart(const QJsonObject& obj, AuScParts& parts, AuAiRoomRefs& rooms, AuAiRoomRefs& hulls, QString& error)
 	{
 		const QString type = obj.value("type").toString();
 		if(type == "walkPath")
@@ -3571,7 +3571,7 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 		QHash<int, AuDesignTex>* palette, const AuScParts* existing, const QHash<QString, quint16>* refs,
 		AuScParts* altered)
 {
-	if(json.size() > MaxFileBytes)
+	if(json.size() > c_MaxFileBytes)
 	{
 		error = "The file is too large.";
 		return false;
@@ -3623,9 +3623,9 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 		error = "Changes to existing parts cannot be applied here.";
 		return false;
 	}
-	if((array.isEmpty() && volumes.isEmpty() && !changing) || array.size() > MaxParts)
+	if((array.isEmpty() && volumes.isEmpty() && !changing) || array.size() > c_MaxParts)
 	{
-		error = QString("The file needs 1 to %1 parts.").arg(MaxParts);
+		error = QString("The file needs 1 to %1 parts.").arg(c_MaxParts);
 		return false;
 	}
 	QHash<int, AuDesignTex> textures;
@@ -3642,34 +3642,34 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 		error = "A texture palette cannot be applied here.";
 		return false;
 	}
-	fitted.clear();
-	longWraps.clear();
-	doorTextures.clear();
-	weaponRefs.clear();
-	bayVolumes.clear();
-	doorRefs.clear();
-	liftLinks.clear();
-	ladderEnds.clear();
-	playerLadders.clear();
-	voidRefs.clear();
-	berthRefs.clear();
-	playerTops.clear();
+	g_Fitted.clear();
+	g_LongWraps.clear();
+	g_DoorTextures.clear();
+	g_WeaponRefs.clear();
+	g_BayVolumes.clear();
+	g_DoorRefs.clear();
+	g_LiftLinks.clear();
+	g_LadderEnds.clear();
+	g_PlayerLadders.clear();
+	g_VoidRefs.clear();
+	g_BerthRefs.clear();
+	g_PlayerTops.clear();
 	const QString hullWrap = root.value("hullWrap").toString();
 	if(!hullWrap.isEmpty() && hullWrap != "long")
 	{
 		error = "\"hullWrap\" can only be \"long\".";
 		return false;
 	}
-	wrapLong = hullWrap == "long";
-	RoomRefs rooms, hulls;
-	present.clear();
-	liftRefs.clear();
-	liftSeeds.clear();
+	g_WrapLong = hullWrap == "long";
+	AuAiRoomRefs rooms, hulls;
+	g_Present.clear();
+	g_LiftRefs.clear();
+	g_LiftSeeds.clear();
 	if(changing)
 	{
 		parts = *existing;			// New parts are read among those the design has.
 		for(AuScParts::const_iterator pi = existing->cbegin(); pi != existing->cend(); ++pi)
-			present.insert(pi.key());
+			g_Present.insert(pi.key());
 		if(refs)
 			for(QHash<QString, quint16>::const_iterator ri = refs->constBegin(); ri != refs->constEnd(); ++ri)
 			{
@@ -3680,15 +3680,15 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 				else if(type == AuScPart::Part_Hull)
 					hulls.insert(ri.key(), ri.value());
 				else if(type == AuScPart::Part_RoomVoid)
-					voidRefs.insert(ri.key(), ri.value());
+					g_VoidRefs.insert(ri.key(), ri.value());
 				else if(type >= AuScPart::Part_BerthCapt && type <= AuScPart::Part_BerthTroop)
-					berthRefs.insert(ri.key(), ri.value());
+					g_BerthRefs.insert(ri.key(), ri.value());
 				else if(type == AuScPart::Part_StationFireControl || type == AuScPart::Part_ConsoleFireControl)
-					weaponRefs.insert(ri.key(), ri.value());
+					g_WeaponRefs.insert(ri.key(), ri.value());
 				else if(part->IsTurboLiftMesh())
-					liftRefs.insert(ri.key(), ri.value());
+					g_LiftRefs.insert(ri.key(), ri.value());
 				else if(part->IsDoor())
-					doorRefs.insert(ri.key(), ri.value());
+					g_DoorRefs.insert(ri.key(), ri.value());
 				else
 				{
 					error = QString("\"refs\" cannot name a %1; use rooms, meshes, hulls, room voids, berths, weapon "
@@ -3708,17 +3708,17 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 	}
 	if(!JoinWalkPaths(parts, changing ? existing : 0, error))
 		return false;
-	if(!bayVolumes.isEmpty() && !systems)
+	if(!g_BayVolumes.isEmpty() && !systems)
 	{
 		error = "Weapon bay volumes cannot be applied here.";
 		return false;
 	}
-	for(QHash<QString, quint32>::const_iterator bi = bayVolumes.constBegin(); bi != bayVolumes.constEnd(); ++bi)
+	for(QHash<QString, quint32>::const_iterator bi = g_BayVolumes.constBegin(); bi != g_BayVolumes.constEnd(); ++bi)
 		volumes.insert(bi.key(), bi.value());
 	Retexture(parts, glassTexture);
 	TextureDoors(parts);
 	// Only new parts are returned; existing ones that were cut go into "altered".
-	foreach(quint16 id, present)
+	foreach(quint16 id, g_Present)
 	{
 		AuScParts::iterator pi = parts.find(id);
 		const AuScPart* before = existing->value(id);
@@ -3736,7 +3736,7 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 		delete *pi;
 		parts.erase(pi);
 	}
-	present.clear();
+	g_Present.clear();
 	if(palette)
 		*palette = textures;
 	if(systems)

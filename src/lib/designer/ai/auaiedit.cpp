@@ -18,9 +18,9 @@
 
 namespace
 {
-	const int MaxChanges = 512;
-	const double MaxMove = 5250;		// Feet; the width of the design space.
-	const double Stale = 0.01;			// Feet an expected extent may differ from the part's.
+	const int c_MaxChanges = 512;
+	const double c_MaxMove = 5250;		// Feet; the width of the design space.
+	const double c_Stale = 0.01;		// Feet an expected extent may differ from the part's.
 
 	bool ReadVec(const QJsonValue& value, AuPoint& out)
 	{
@@ -30,7 +30,7 @@ namespace
 		double v[3];
 		for(int i=0; i<3; i++)
 		{
-			if(!a[i].isDouble() || std::fabs(a[i].toDouble()) > MaxMove)
+			if(!a[i].isDouble() || std::fabs(a[i].toDouble()) > c_MaxMove)
 				return false;
 			v[i] = a[i].toDouble();
 		}
@@ -40,7 +40,7 @@ namespace
 
 	bool Near(const AuPoint& a, const AuPoint& b)
 	{
-		return std::fabs(a.x - b.x) <= Stale && std::fabs(a.y - b.y) <= Stale && std::fabs(a.z - b.z) <= Stale;
+		return std::fabs(a.x - b.x) <= c_Stale && std::fabs(a.y - b.y) <= c_Stale && std::fabs(a.z - b.z) <= c_Stale;
 	}
 
 	QByteArray Bytes(const AuScPart& part)
@@ -82,21 +82,21 @@ namespace
 		return true;
 	}
 
-	struct Paint
+	struct AuAiPaint
 	{
-		int texture;			// -1 = leave alone, as for the others.
-		bool setPaint;
-		QColor paint;
-		double glow;
-		int effect;
+		int m_Texture;			// -1 = leave alone, as for the others.
+		bool m_SetPaint;
+		QColor m_Paint;
+		double m_Glow;
+		int m_Effect;
 	};
 
-	bool ReadPaint(const QJsonObject& change, Paint& p, QString& error)
+	bool ReadPaint(const QJsonObject& change, AuAiPaint& p, QString& error)
 	{
-		p.texture = -1;
-		p.setPaint = false;
-		p.glow = -1;
-		p.effect = -1;
+		p.m_Texture = -1;
+		p.m_SetPaint = false;
+		p.m_Glow = -1;
+		p.m_Effect = -1;
 		if(change.contains("texture"))
 		{
 			const double t = change.value("texture").toDouble(-1);
@@ -105,37 +105,37 @@ namespace
 				error = "has a \"texture\" slot outside 0 to 14";
 				return false;
 			}
-			p.texture = int(t);
+			p.m_Texture = int(t);
 		}
 		if(change.contains("paint"))
 		{
 			const QString text = change.value("paint").toString();
-			p.setPaint = true;
+			p.m_SetPaint = true;
 			if(text == "none")
-				p.paint = QColor(0, 0, 0, 0);
+				p.m_Paint = QColor(0, 0, 0, 0);
 			else
 			{
-				p.paint = QColor(text);
-				if(!p.paint.isValid())
+				p.m_Paint = QColor(text);
+				if(!p.m_Paint.isValid())
 				{
 					error = "has a bad \"paint\" color; use \"#rrggbb\", \"#aarrggbb\" or \"none\"";
 					return false;
 				}
 				// As when painting in the designer, colors may not be nearly black.
 				qreal h, s, v;
-				p.paint.getHsvF(&h, &s, &v);
+				p.m_Paint.getHsvF(&h, &s, &v);
 				if(v < .05)
 				{
-					const int alpha = p.paint.alpha();
-					p.paint.setHsvF(h, s, .05);
-					p.paint.setAlpha(alpha);
+					const int alpha = p.m_Paint.alpha();
+					p.m_Paint.setHsvF(h, s, .05);
+					p.m_Paint.setAlpha(alpha);
 				}
 			}
 		}
 		if(change.contains("selfIllumination"))
 		{
-			p.glow = change.value("selfIllumination").toDouble(-1);
-			if(p.glow < 0 || p.glow > 1)
+			p.m_Glow = change.value("selfIllumination").toDouble(-1);
+			if(p.m_Glow < 0 || p.m_Glow > 1)
 			{
 				error = "has a bad \"selfIllumination\"; use a number from 0 to 1";
 				return false;
@@ -150,9 +150,9 @@ namespace
 				error = "has an unknown \"effect\"; use \"none\" or one of " + AuAiImport::EffectNames().join(", ");
 				return false;
 			}
-			p.effect = index < 0 ? int(EFF_None) : int(EFF_FTLDrive1) + index;
+			p.m_Effect = index < 0 ? int(EFF_None) : int(EFF_FTLDrive1) + index;
 		}
-		if(p.texture < 0 && !p.setPaint && p.glow < 0 && p.effect < 0)
+		if(p.m_Texture < 0 && !p.m_SetPaint && p.m_Glow < 0 && p.m_Effect < 0)
 		{
 			error = "needs at least one of \"texture\", \"paint\", \"selfIllumination\" and \"effect\"";
 			return false;
@@ -161,7 +161,7 @@ namespace
 	}
 
 	// Applies 'p' to the faces of the part's current state. An empty 'which' means every face.
-	void PaintState(AuScPart& part, const Paint& p, const QList<int>& which)
+	void PaintState(AuScPart& part, const AuAiPaint& p, const QList<int>& which)
 	{
 		AuScFaceList faces;
 		part.Faces(faces);
@@ -176,14 +176,14 @@ namespace
 					info.m_Faces.insert(quint32(i));
 		if(info.m_Faces.isEmpty())
 			return;
-		if(p.texture >= 0)
-			part.TextureFaces(info, SC_TEXTURE_INDEX(p.texture));
-		if(p.setPaint)
-			part.PaintFaces(info, p.paint);
-		if(p.glow >= 0)
-			part.SetFaceSelfIllumination(info, float(p.glow));
-		if(p.effect >= 0)
-			part.EffectFaces(info, SURFACE_EFFECT(p.effect));
+		if(p.m_Texture >= 0)
+			part.TextureFaces(info, SC_TEXTURE_INDEX(p.m_Texture));
+		if(p.m_SetPaint)
+			part.PaintFaces(info, p.m_Paint);
+		if(p.m_Glow >= 0)
+			part.SetFaceSelfIllumination(info, float(p.m_Glow));
+		if(p.m_Effect >= 0)
+			part.EffectFaces(info, SURFACE_EFFECT(p.m_Effect));
 	}
 
 	bool Repaint(const QJsonObject& change, AuScPart& part, QString& error)
@@ -220,7 +220,7 @@ namespace
 				return false;
 			}
 		}
-		Paint p;
+		AuAiPaint p;
 		if(!ReadPaint(change, p, error))
 			return false;
 		const QByteArray before = Bytes(part);
@@ -285,9 +285,9 @@ namespace
 			return false;
 		}
 		AuPoint min, max;
-		if(part.ModelExtents(min, max) && (std::max(std::fabs(min.x), std::fabs(max.x)) > MaxMove/2
-				|| std::max(std::fabs(min.y), std::fabs(max.y)) > MaxMove/2
-				|| std::max(std::fabs(min.z), std::fabs(max.z)) > MaxMove/2))
+		if(part.ModelExtents(min, max) && (std::max(std::fabs(min.x), std::fabs(max.x)) > c_MaxMove/2
+				|| std::max(std::fabs(min.y), std::fabs(max.y)) > c_MaxMove/2
+				|| std::max(std::fabs(min.z), std::fabs(max.z)) > c_MaxMove/2))
 		{
 			error = "would move the part outside the design space";
 			return false;
@@ -303,7 +303,7 @@ namespace
 
 	// Gives an existing room, mesh or hull a new shape, keeping its id and what is linked to it.
 	bool Replace(const QJsonObject& change, quint16 id, const AuScParts& parts, const QSet<quint16>& deleted,
-			const QSet<quint16>& altered, AuAiEdit::Edit& edit, QString& error)
+			const QSet<quint16>& altered, AuAiEdit::AuAiChangeSet& edit, QString& error)
 	{
 		const AuScPart& part = *parts.value(id);
 		const int type = part.Type();
@@ -360,8 +360,8 @@ namespace
 			delete copy;
 			return false;
 		}
-		delete edit.changed.take(id);		// A filled opening in the old shape no longer matters.
-		edit.changed.insert(id, copy);
+		delete edit.m_Changed.take(id);		// A filled opening in the old shape no longer matters.
+		edit.m_Changed.insert(id, copy);
 		return true;
 	}
 
@@ -431,7 +431,7 @@ bool AuAiEdit::UsesExisting(const QByteArray& json)
 	return !root.value("changes").toArray().isEmpty() || root.contains("refs");
 }
 
-bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId& viewerId, Edit& edit, QString& error)
+bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId& viewerId, AuAiChangeSet& edit, QString& error)
 {
 	const QJsonObject root = QJsonDocument::fromJson(json).object();
 	if(root.value("format").toString() != "openshores-ai-import" || root.value("version").toInt() != 1)
@@ -440,9 +440,9 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 		return false;
 	}
 	const QJsonArray changes = root.value("changes").toArray();
-	if(changes.size() > MaxChanges)
+	if(changes.size() > c_MaxChanges)
 	{
-		error = QString("The file may hold up to %1 changes.").arg(MaxChanges);
+		error = QString("The file may hold up to %1 changes.").arg(c_MaxChanges);
 		return false;
 	}
 	const AuScParts& parts = design.Parts();
@@ -481,21 +481,21 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 					why = "moves a lift it also removes a stop from";
 				else
 				{
-					const bool had = edit.changed.contains(id);
-					AuScPart* copy = had ? edit.changed.value(id) : part->Clone();
+					const bool had = edit.m_Changed.contains(id);
+					AuScPart* copy = had ? edit.m_Changed.value(id) : part->Clone();
 					if(!copy->DeleteStop(stop))
 						why = QString("names a \"stop\" the lift does not have; it has %1").arg(part->StopNames().join(", "));
 					if(had)
 						;
 					else if(why.isEmpty())
-						edit.changed.insert(id, copy);
+						edit.m_Changed.insert(id, copy);
 					else
 						delete copy;
 				}
 				if(why.isEmpty())
 				{
 					lifts.insert(id);
-					edit.summary << QString("Remove stop \"%1\" from %2").arg(stop, Label(id, *part));
+					edit.m_Summary << QString("Remove stop \"%1\" from %2").arg(stop, Label(id, *part));
 					int doors = 0;
 					for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
 						if((*pi)->IsTurboLiftDoor() && (*pi)->StopName() == stop && AtStop(**pi, *part, stop))
@@ -509,7 +509,7 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 							doors++;
 						}
 					if(!doors)
-						edit.warnings << QString("No landing door was found for stop \"%1\"; check the walls there.").arg(stop);
+						edit.m_Warnings << QString("No landing door was found for stop \"%1\"; check the walls there.").arg(stop);
 				}
 			}
 			else if(op == "replace")
@@ -528,31 +528,31 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 			else if(op == "delete")
 			{
 				deleted.insert(id);
-				edit.deleted.append(id);
-				edit.summary << "Delete " + Label(id, *part);
+				edit.m_Deleted.append(id);
+				edit.m_Summary << "Delete " + Label(id, *part);
 			}
 			else
 			{
-				const bool had = edit.changed.contains(id);
-				AuScPart* copy = had ? edit.changed.value(id) : part->Clone();
+				const bool had = edit.m_Changed.contains(id);
+				AuScPart* copy = had ? edit.m_Changed.value(id) : part->Clone();
 				QString description;
 				const bool ok = op == "move" ? Move(change, *copy, description, why) : Repaint(change, *copy, why);
 				if(!had)
 				{
 					if(ok)
-						edit.changed.insert(id, copy);
+						edit.m_Changed.insert(id, copy);
 					else
 						delete copy;
 				}
 				if(ok && op == "move")
 				{
 					moved.insert(id);
-					edit.summary << "Move " + Label(id, *part) + ": " + description;
+					edit.m_Summary << "Move " + Label(id, *part) + ": " + description;
 				}
 				else if(ok)
 				{
 					repainted.insert(id);
-					edit.summary << "Repaint " + Label(id, *part);
+					edit.m_Summary << "Repaint " + Label(id, *part);
 				}
 			}
 		}
@@ -574,7 +574,7 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 			const quint16 other = (*pi)->AssociatedPartId();
 			if(!other || going.contains(pi.key()) || !openings.contains(other))
 				continue;
-			if((*pi)->IsLocked() || (*pi)->IsHidden() || edit.changed.contains(pi.key()))
+			if((*pi)->IsLocked() || (*pi)->IsHidden() || edit.m_Changed.contains(pi.key()))
 			{
 				error = QString("%1 goes with a removed opening, but is locked, hidden or also changed.")
 						.arg(Label(pi.key(), **pi));
@@ -591,16 +591,16 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 		if(!deleted.contains(id))
 		{
 			deleted.insert(id);
-			edit.deleted.append(id);
+			edit.m_Deleted.append(id);
 		}
 		if(!part->IsDoor() && part->Type() != AuScPart::Part_Window)
 		{
-			edit.summary << "Delete " + Label(id, *part);
+			edit.m_Summary << "Delete " + Label(id, *part);
 			continue;
 		}
 		QList<quint16> walls;
 		QString why;
-		if(!AuAiOpening::Fill(id, parts, going, edit.changed, walls, why, landings.contains(id) ? 1 : 2))
+		if(!AuAiOpening::Fill(id, parts, going, edit.m_Changed, walls, why, landings.contains(id) ? 1 : 2))
 		{
 			error = QString("%1 %2.").arg(Label(id, *part), why);
 			return false;
@@ -617,7 +617,7 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 			filled.insert(wall);
 			names << Label(wall, *w);
 		}
-		edit.summary << (names.isEmpty() ? "Remove " + Label(id, *part)
+		edit.m_Summary << (names.isEmpty() ? "Remove " + Label(id, *part)
 				: QString("Remove %1 and fill the opening in %2").arg(Label(id, *part), names.join(", ")));
 	}
 	foreach(int i, replacements)
@@ -631,8 +631,8 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 			return false;
 		}
 		filled.remove(id);
-		edit.summary << "Replace the shape of " + Label(id, *parts.value(id));
-		edit.warnings << "Check lights, furniture, voids and walk paths around the reshaped " + Label(id, *parts.value(id)) + ".";
+		edit.m_Summary << "Replace the shape of " + Label(id, *parts.value(id));
+		edit.m_Warnings << "Check lights, furniture, voids and walk paths around the reshaped " + Label(id, *parts.value(id)) + ".";
 	}
 	// A part left linked to a deleted one would point at nothing, or later at an unrelated new part.
 	for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
@@ -648,7 +648,7 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 	// A lift needs two stops to be any use, counting those the file adds.
 	foreach(quint16 id, lifts)
 	{
-		int stops = edit.changed.value(id)->StopNames().size();
+		int stops = edit.m_Changed.value(id)->StopNames().size();
 		foreach(const QJsonValue& v, root.value("parts").toArray())
 		{
 			const QJsonObject added = v.toObject();
@@ -662,7 +662,7 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 					.arg(Label(id, *parts.value(id)));
 			return false;
 		}
-		edit.warnings << "Check walk paths on the decks " + Label(id, *parts.value(id)) + " serves.";
+		edit.m_Warnings << "Check walk paths on the decks " + Label(id, *parts.value(id)) + " serves.";
 	}
 	// "refs": {"name": {"id": n, "expect": {...}}}
 	const QJsonObject refs = root.value("refs").toObject();
@@ -688,39 +688,39 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 			error = QString("Ref \"%1\" %2.").arg(ri.key(), why);
 			return false;
 		}
-		edit.refs.insert(ri.key(), id);
+		edit.m_Refs.insert(ri.key(), id);
 	}
 	// Openings that were filled in need no warning; the paths that led to them do.
 	QSet<quint16> gone = deleted;
 	foreach(quint16 id, openings)
 		gone.remove(id);
-	Warn(design, moved, gone, edit.warnings);
+	Warn(design, moved, gone, edit.m_Warnings);
 	if(!openings.isEmpty())
-		edit.warnings << "Walk paths that led through a removed door are left where they are; check them. Seams may show "
+		edit.m_Warnings << "Walk paths that led through a removed door are left where they are; check them. Seams may show "
 				"where holes were filled.";
 	return true;
 }
 
-void AuAiEdit::Apply(const Edit& edit, AuScDesign& design)
+void AuAiEdit::Apply(const AuAiChangeSet& edit, AuScDesign& design)
 {
-	AuScParts swap(edit.changed);
+	AuScParts swap(edit.m_Changed);
 	design.UndoRedoSwap(swap);
 	AuScParts gone;
-	foreach(quint16 id, edit.deleted)
+	foreach(quint16 id, edit.m_Deleted)
 		design.PartDelete(id, gone);
 }
 
-void AuAiEdit::AddCuts(const AuScParts& altered, const AuScDesign& design, Edit& edit)
+void AuAiEdit::AddCuts(const AuScParts& altered, const AuScDesign& design, AuAiChangeSet& edit)
 {
 	QList<quint16> ids = altered.keys();
 	std::sort(ids.begin(), ids.end());
 	foreach(quint16 id, ids)
 	{
 		const AuScPart& part = *design.Parts().value(id);
-		edit.summary << (part.IsTurboLiftMesh() ? "Add a stop to " : "Cut an opening in ") + Label(id, part);
-		const bool had = edit.changed.contains(id);
+		edit.m_Summary << (part.IsTurboLiftMesh() ? "Add a stop to " : "Cut an opening in ") + Label(id, part);
+		const bool had = edit.m_Changed.contains(id);
 		if(had)
-			delete edit.changed.take(id);		// The cut version already includes any other change.
-		edit.changed.insert(id, altered.value(id)->Clone());
+			delete edit.m_Changed.take(id);		// The cut version already includes any other change.
+		edit.m_Changed.insert(id, altered.value(id)->Clone());
 	}
 }
