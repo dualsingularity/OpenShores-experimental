@@ -80,6 +80,7 @@
   the rear and side walls the door or window cuts as single faces, and the nose ahead below the seated eye. See
   `examples/canopy-ship.json`, and
   `examples/full-canopy-ship.json` for a full canopy built from windscreen, roof and side panes with frames between.
+  `examples/fitted-bridge-ship.json` fits a bridge and windows inside an unchanged hull (preferred when the user likes the hull shape).
 * A ship with no helm starts preview at the design origin, as in `main`, which may leave the player below the floor.
 * `texture` is a palette slot, 0 to 14. Textures repeat every 8 ft, upright on walls and aligned front to back on floors and ceilings. After doors and windows are cut, the importer maps
   every visible face again, so cut pieces and linings are not smeared; linings use slot 0. Window panes get a plain
