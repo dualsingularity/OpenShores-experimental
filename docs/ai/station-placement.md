@@ -15,7 +15,8 @@ If the user has not said where the bridge goes, propose a spot or ask. For a hel
 
 * **Swivel console** (with its own chair): can simply stand on the floor.
 * **Desk station** (a screen and operator position): needs a desk mesh designed for it, with the screen aligned to
-  the desk. Placed alone it is only a small panel floating in the air.
+  the desk. Design the desk to the user's wishes (shape, size, colors); what matters is the layout: seat on the floor,
+  screen ahead of it and lying on the furniture. Ready-made desks and the user's own samples are not templates to copy. Placed alone it is only a small panel floating in the air.
 
 ## Guidance for an agent
 
@@ -53,7 +54,7 @@ corridor, and the sensor panel in a forward "Gravity Well". It also has transpor
 
 ## What the importer can do today
 
-Swivel consoles and desk stations (`deskStation`, which brings its own desk and stool) for `helm`, `navigator` and
+Swivel consoles, desk stations on furniture of any design (`station`) and a ready-made desk (`deskStation`) for `helm`, `navigator` and
 `command`. It checks that the console stands on a room floor, inside the
 room, without overlapping another console, and that a helm faces forward. It does **not** check that the room is
 sensible, or for clearance from doors or furniture.

@@ -45,7 +45,16 @@
   chair. `station` is `helm`, `navigator` or `command`. `at` is the swivel point on the floor (the room void's bottom).
   `look` is level, default front; a helm must face front. The footprint, about 3.3 ft wide, 2 ft behind `at` and 3.6 ft
   ahead of it, must fit inside a room void listed earlier. See `examples/helm.json`.
-* `deskStation`: same fields as `console`. Makes a screen laid on a sloped desk (4 ft wide, 3 ft high) with a stool.
+* `station`: a desk station on furniture of **any design**. Make the desk, console bank, stool and so on from `mesh`
+  parts in any shape and color, listed first, then say where the operator sits and where the screen goes:
+  `{"type": "station", "station": "helm", "at": [0,5,0.5], "look": [0,1,0],
+  "screen": {"bottom": [0,7.95,3.4], "top": [0,7.95,4.85], "width": 2.8}}`.
+  `bottom` and `top` are the middles of the screen's near and far edges; it may be upright, sloped or flat.
+  Requirements: a mesh face lies parallel, up to 0.3 ft behind the whole screen; the screen is square to `look`, its
+  middle 1 to 5 ft ahead of the seat, at most 1 ft to a side, 0.8 to 5.5 ft up, and visible from the seat; the seat
+  and screen stand on a room floor clear of other stations. The shape of the furniture is not checked, so leave room
+  for the operator's legs. See `examples/custom-desk.json`.
+* `deskStation`: a ready-made sample desk for when the user has no design in mind. Same fields as `console`. Makes a screen laid on a sloped desk (4 ft wide, 3 ft high) with a stool.
   `at` is the stool, on the floor; the desk's back is 3.2 ft ahead of it. See `examples/desk-station.json`.
   Mesh and hull faces may also take `"paint": "#rrggbb"`.
 * A ship with no helm starts preview at the design origin, as in `main`, which may leave the player below the floor.
