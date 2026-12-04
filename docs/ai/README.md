@@ -41,7 +41,7 @@
   get one pane at the hull; two rooms get a pane each. See `examples/windows.json`.
 * NPC walk paths in the two rooms should end 3 ft beyond the middle of the wall (plus half its thickness), where the
   door's own path ends. See `examples/two-rooms-door.json`.
-* `helm`: `{"type": "helm", "at": [0,7,2.14], "look": [0,1,0]}`: a seated helm station and screen facing `look`
+* `helm`: `{"type": "helm", "at": [0,7,2.14], "look": [0,1,0]}`: a seated helm station and screen facing `look` (keep it forward, `[0,1,0]`: bridges always face the front)
   (level; default front). `at` is where the operator is, 1.64 ft above the floor, inside a room void listed earlier.
   Leave about 3 ft in front of it for the screen. See `examples/helm.json`.
 * Preview starts the player at the helm. A ship with no helm starts at the design origin, as in `main`, which may

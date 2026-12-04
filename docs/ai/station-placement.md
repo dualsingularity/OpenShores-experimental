@@ -3,11 +3,19 @@
 Where stations sensibly go. These are conventions seen on the Rio Grande and the 11 bundled spacecraft and pirate
 ships, **not rules the designer enforces**. A user's own layout always comes first.
 
+## The bridge
+
+A bridge can be practically anywhere in the hull: front, top, bottom, or buried in the middle like a CIC. **It
+always faces forward** (+y in designer coordinates). Do not choose its position by "nearest the bow", and do not
+turn it to suit the room's shape. The reference ships mostly happen to put it toward the front.
+
+If the user has not said where the bridge goes, propose a spot or ask. For a helm, use `"look": [0, 1, 0]`.
+
 ## Guidance for an agent
 
 | Room | What usually goes there |
 |---|---|
-| Bridge or cockpit, front of the ship | Helm, navigator, sensor and command stations or consoles; fire control; shield station on the largest ship |
+| Bridge, CIC or cockpit, anywhere in the hull | Helm, navigator, sensor and command stations or consoles; fire control; shield station on the largest ship |
 | Engine room, toward the rear | Service panels: power plant, capacitor, maneuver drive, FTL drive, life support, sensor, shield, weapon; engineer station; power relay console |
 | Captain's cabin | Captain berth; designer station on some ships |
 | Crew, officer and troop quarters or cabins | Matching berths |
@@ -15,8 +23,7 @@ ships, **not rules the designer enforces**. A user's own layout always comes fir
 | Sick bay | Medic station |
 | Transporter room | Transporter console or station |
 
-* **Helm:** forward in the ship, in the bridge or cockpit, looking toward the front unless the user wants otherwise,
-  with clear space for its screen.
+* **Helm:** in the bridge or cockpit, wherever that is, always facing forward, with clear space for its screen.
 * **Engineer:** an engineer *console* often sits on the bridge; an engineer *station* is often in the engine room.
   A large ship can have both.
 * **Service panels:** keep them together, with room to stand in front of each and a clear way to reach them.
