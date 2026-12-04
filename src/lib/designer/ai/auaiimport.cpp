@@ -88,6 +88,8 @@ namespace
 	typedef QHash<QString, quint16> RoomRefs;	// "ref" name to part id.
 	QHash<QString, quint16> doorRefs;			// "ref" name of a door or hatch to part id.
 	QVector<QPair<AuPoint, AuPoint> > ladderEnds;	// Floor point of each ladder end and where its path ends.
+	QHash<QString, quint16> voidRefs;			// Room void "ref" names, for life support status panels.
+	QHash<QString, quint16> berthRefs;			// Berth "ref" names, for name plates.
 	QSet<quint16> playerLadders;				// Pieces of ladders that are not meant as a crew route.
 	QVector<AuPoint> playerTops;				// Their top ends, which no walk path may meet.
 	QList<QList<quint16> > liftLinks;			// Walk paths that each turbo lift connects to one another.
@@ -1449,7 +1451,11 @@ namespace
 			room.AddFaces(list);
 			if(!SetGravity(room, obj, error))
 				return false;
-			return AddPart(room, obj, parts, error);
+			const quint16 id = AddPart(room, obj, parts, error);
+			const QString ref = obj.value("ref").toString();
+			if(id && !ref.isEmpty())
+				voidRefs.insert(ref, id);
+			return id;
 		}
 		if(type == "room")
 		{
@@ -1782,10 +1788,15 @@ namespace
 		}
 		const double len = Length(facing);
 		facing = AuPoint(facing.x / len, facing.y / len, 0);
-		const double width = obj.value("width").toDouble(3), height = obj.value("height").toDouble(3);
-		if(width < 0.5 || width > 6 || height < 0.5 || height > 6)
+		const bool status = obj.value("type").toString() == "statusPanel";
+		const QString shown = obj.value("panel").toString();
+		const bool map = status && shown == "worldMap";
+		const double width = obj.value("width").toDouble(map ? 8 : status && shown == "mission" ? 4 : 3);
+		const double height = obj.value("height").toDouble(map ? 4 : status && shown == "mission" ? 3 : status ? 2 : 3);
+		const double largest = status ? 16 : 6;
+		if(width < 0.5 || width > largest || height < 0.5 || height > largest)
 		{
-			error = "needs \"width\" and \"height\" of 0.5 to 6 ft";
+			error = QString("needs \"width\" and \"height\" of 0.5 to %1 ft").arg(largest);
 			return false;
 		}
 
@@ -1797,9 +1808,38 @@ namespace
 		AuScPanelSensor sensor;
 		AuScPanelShield shield;
 		AuScPanelWeapon weapon;
+		AuScStatusAlert alert;
+		AuScStatusLifeSupport air;
+		AuScStatusMission mission;
+		AuScStatusWorldMap worldMap;
 		AuScScreen* panel = 0;
 		const QString system = obj.value("system").toString();
-		if(system == "maneuverDrive")
+		if(status)
+		{
+			if(shown == "alert")
+				panel = &alert;
+			else if(shown == "lifeSupport")
+			{
+				const quint16 room = voidRefs.value(obj.value("room").toString());
+				if(!room || parts.value(room)->GroupName().isEmpty())
+				{
+					error = "needs \"room\", the \"ref\" of a room void listed before it that has a \"group\"";
+					return false;
+				}
+				air.SetAssociatedPart(room, 0);
+				panel = &air;
+			}
+			else if(shown == "mission")
+				panel = &mission;
+			else if(map)
+				panel = &worldMap;
+			else
+			{
+				error = "needs \"panel\": alert, lifeSupport, mission or worldMap";
+				return false;
+			}
+		}
+		else if(system == "maneuverDrive")
 			panel = &maneuver;
 		else if(system == "powerPlant")
 			panel = &power;
@@ -1953,7 +1993,11 @@ namespace
 					.arg(hi.x - lo.x, 0, 'f', 1).arg(hi.y - lo.y, 0, 'f', 1);
 			return false;
 		}
-		return AddPart(*berth, obj, parts, error);
+		const quint16 id = AddPart(*berth, obj, parts, error);
+		const QString ref = obj.value("ref").toString();
+		if(id && !ref.isEmpty())
+			berthRefs.insert(ref, id);
+		return id;
 	}
 
 	// A flat marker (troop post or pod bay) that must lie wholly inside a room void.
@@ -3106,6 +3150,112 @@ namespace
 		return AddPart(gear, obj, parts, error);
 	}
 
+	// A flat rectangle on a surface: "center" and "facing" as for a decal.
+	bool ReadSurface(const QJsonObject& obj, const AuScParts& parts, double width, double height, AuPoint& center,
+			AuPoint& across, QString& error)
+	{
+		AuPoint wall, facing;
+		if(!ReadPoint(obj.value("center"), wall) || !ReadPoint(obj.value("facing"), facing)
+				|| std::fabs(facing.z) > MinEdge || Length(facing) < MinEdge)
+		{
+			error = "needs \"center\", a point on a surface, and \"facing\", a level direction out of it";
+			return false;
+		}
+		const double len = Length(facing);
+		facing = AuPoint(facing.x / len, facing.y / len, 0);
+		across = Cross(AuPoint(0, 0, 1), facing);
+		center = AuPoint(wall.x + facing.x*PanelLift, wall.y + facing.y*PanelLift, wall.z);
+		for(int i=0; i<5; i++)
+		{
+			const double a = i ? (i & 1 ? 0.49 : -0.49) * width : 0, b = i ? (i > 2 ? 0.49 : -0.49) * height : 0;
+			if(!Backed(parts, AuPoint(center.x + across.x*a, center.y + across.y*a, center.z + b), facing, true))
+			{
+				error = "is not wholly on one flat surface listed earlier, clear of openings and edges";
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// The plate that shows the name of whoever a berth is assigned to.
+	bool ReadBerthName(const QJsonObject& obj, AuScParts& parts, QString& error)
+	{
+		const quint16 berth = berthRefs.value(obj.value("berth").toString());
+		if(!berth)
+		{
+			error = "needs \"berth\", the \"ref\" of a berth listed before it";
+			return false;
+		}
+		const double width = obj.value("width").toDouble(2), height = obj.value("height").toDouble(0.5);
+		if(width < 0.5 || width > 8 || height < 0.25 || height > 3)
+		{
+			error = "needs \"width\" of 0.5 to 8 ft and \"height\" of 0.25 to 3 ft";
+			return false;
+		}
+		AuPoint center, across;
+		if(!ReadSurface(obj, parts, width, height, center, across, error))
+			return false;
+		AuScBerthName plate;
+		plate.MakeScreen(AuPoint(center.x - across.x*width/2, center.y - across.y*width/2, center.z - height/2),
+				AuPoint(center.x + across.x*width/2, center.y + across.y*width/2, center.z + height/2),
+				AuMatrix4x4(center, across, AuPoint(0, 0, 1)));
+		plate.FlattenVertices();
+		plate.SetAssociatedPart(berth, 0);
+		return AddPart(plate, obj, parts, error);
+	}
+
+	// A decal showing one copy of a palette texture, such as a user's own emblem.
+	bool ReadCustomDecal(const QJsonObject& obj, AuScParts& parts, QString& error)
+	{
+		const double width = obj.value("width").toDouble(0), height = obj.value("height").toDouble(0);
+		const int slot = obj.value("texture").toInt(-1);
+		if(width < 0.5 || width > 60 || height < 0.25 || height > 30 || slot < 0 || slot > 14)
+		{
+			error = "needs \"width\" of 0.5 to 60 ft, \"height\" of 0.25 to 30 ft and a \"texture\" slot from 0 to 14";
+			return false;
+		}
+		AuPoint center, across;
+		if(!ReadSurface(obj, parts, width, height, center, across, error))
+			return false;
+		// A screen's face already shows one upright, unmirrored copy of a texture.
+		AuScShipName screen;
+		screen.MakeScreen(AuPoint(center.x - across.x*width/2, center.y - across.y*width/2, center.z - height/2),
+				AuPoint(center.x + across.x*width/2, center.y + across.y*width/2, center.z + height/2),
+				AuMatrix4x4(center, across, AuPoint(0, 0, 1)));
+		screen.FlattenVertices();
+		AuScFaceList made;
+		screen.Faces(made);
+		made.SetOpacity(.99f);		// Blended, so that clear parts of the picture can show the surface.
+		for(AuScFaceList::iterator fi = made.begin(); fi != made.end(); ++fi)
+			(*fi)->SetTextureIndex(quint8(slot));
+		AuScDecal decal;
+		decal.AddFaces(made);
+		return AddPart(decal, obj, parts, error);
+	}
+
+	bool ReadCamera(const QJsonObject& obj, AuScParts& parts, QString& error)
+	{
+		AuPoint at;
+		if(!ReadPoint(obj.value("at"), at))
+		{
+			error = "needs \"at\", the point the camera looks from";
+			return false;
+		}
+		// The viewer looks around freely from the middle of the marker, so it has no facing.
+		AuScCamera camera;
+		camera.MakeIcon(at, 0, AuMatrix4x4());
+		return AddPart(camera, obj, parts, error);
+	}
+
+	bool ReadGameTable(const QJsonObject& obj, AuScParts& parts, QString& error)
+	{
+		AuPoint at, look;
+		if(!ReadPlacement(obj, at, look, error))
+			return false;
+		AuScGameTable table;
+		return AddMarker(table, obj, at, look, parts, error);
+	}
+
 	bool ReadPart(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, RoomRefs& hulls, QString& error)
 	{
 		const QString type = obj.value("type").toString();
@@ -3127,8 +3277,16 @@ namespace
 			return ReadTroopPost(obj, parts, error);
 		if(type == "podBay")
 			return ReadPodBay(obj, parts, error);
-		if(type == "panel")
+		if(type == "panel" || type == "statusPanel")
 			return ReadPanel(obj, parts, error);
+		if(type == "berthName")
+			return ReadBerthName(obj, parts, error);
+		if(type == "customDecal")
+			return ReadCustomDecal(obj, parts, error);
+		if(type == "camera")
+			return ReadCamera(obj, parts, error);
+		if(type == "gameTable")
+			return ReadGameTable(obj, parts, error);
 		if(type == "station")
 			return ReadStation(obj, parts, error);
 		if(type == "deskStation")
@@ -3163,7 +3321,7 @@ namespace
 			return ReadLandingGear(obj, parts, error);
 		if(type == "hullVoid")
 			return ReadHullVoid(obj, parts, error);
-		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor, window, console, deskStation, station, panel, berth, troopPost, podBay, turret, decal, lens, light, contrail, walkPath, hatch, turboLift, ladder, stairs, barrier, hullVoid, parkingSpot, vehicleSpot, itemSpot, launcher, landingSystem or landingGear";
+		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor, window, console, deskStation, station, panel, berth, troopPost, podBay, turret, decal, lens, light, contrail, walkPath, hatch, turboLift, ladder, stairs, barrier, hullVoid, parkingSpot, vehicleSpot, itemSpot, launcher, landingSystem, landingGear, statusPanel, berthName, customDecal, camera or gameTable";
 		return false;
 	}
 }
@@ -3245,6 +3403,8 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 	liftLinks.clear();
 	ladderEnds.clear();
 	playerLadders.clear();
+	voidRefs.clear();
+	berthRefs.clear();
 	playerTops.clear();
 	const QString hullWrap = root.value("hullWrap").toString();
 	if(!hullWrap.isEmpty() && hullWrap != "long")

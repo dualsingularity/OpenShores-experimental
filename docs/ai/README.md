@@ -131,6 +131,24 @@ clears a rocket.
 
 See `examples/stage3-hangar-ship.json`.
 
+## Fittings
+
+* `{"type": "statusPanel", "panel": "alert", "center": [x,y,z], "facing": [1,0,0]}`: a wall screen placed like a
+  service `panel`. `panel` is alert (3 x 2 ft, has the siren), lifeSupport (3 x 2), mission (4 x 3) or worldMap
+  (8 x 4); `width` and `height` may be 0.5 to 16 ft. lifeSupport also needs `"room"`: the `ref` of a `roomVoid` listed
+  earlier that has a `group`, which names the room it reports on.
+* `{"type": "berthName", "berth": "b1", "center", "facing", "width": 2, "height": 0.5}`: the name plate of the
+  `berth` with that `ref`.
+* `{"type": "customDecal", "center", "facing", "width", "height", "texture": 10}`: one upright copy of a palette
+  texture just off a wall or hull. Supply your own picture (up to 256 x 256) in `palette`.
+* `{"type": "camera", "at": [x,y,z]}`: a remote camera. The viewer looks around freely from that point, so keep it
+  about 3 ft clear of surfaces. The controls are Remote Camera On/Off (Home) and Next (Page Up) at stations that offer
+  them, such as the command station.
+* `{"type": "gameTable", "at": [x,y,z], "look": [0,1,0]}`: a 13 ft square, inside a room void, with seats 4 ft out
+  and 4 ft across from its middle. Draw the table and stools as `mesh` parts.
+
+See `examples/stage4-fittings-ship.json`.
+
 ## Examples
 
 | File in `examples/` | Shows |
@@ -144,143 +162,10 @@ See `examples/stage3-hangar-ship.json`.
 | `finished-ship`, `textured-ship` | Paint, lamps, decals, contrails; textures |
 | `stage1-stations-ship` | Weapon, medic, transporter and power relay stations, troop posts, pod bay |
 | `stage3-hangar-ship` | Parking spots, vehicle and item spots, launcher and launch tube door, recovery runway, landing gear |
+| `stage4-fittings-ship` | Status panels, game table, berth name plates, custom decals, remote cameras |
 | `stage2-lift-only-ship`, `stage2-stairs-only-ship`, `stage2-ladder-only-ship`, `stage2-decks-ship` | Moving between decks, hatches, barriers, hull voids |
 
 ## Not imported yet
 
-Fittings (alert, life support, mission and world map panels, remote camera, game table, berth name plate, custom
-decals). The importer only adds parts; it cannot yet replace, delete or repaint existing ones. Building parts,
-environment voids, editing aids and the designer station are left out.
-
-See `station-placement.md` before placing stations: it records which rooms they usually belong in.
-
-When writing import files, round coordinates to 4 decimals (0.0001 ft). The importer and exporter do not round, so
-existing geometry is not shifted.
-
-Sensors and shields: `console` also takes `"station": "sensor"` or `"shield"` (energy shields), `panel` takes
-`"system": "sensor"` or `"shield"`, and `"systems"` takes `sensor`, `shield` and `cryoBerth`. A system with volume
-needs its console, or the design fails finalization.
-
-* `berth`: `{"type": "berth", "berth": "crew", "at": [x,y,z], "look": [0,1,0]}`; captain, officer, crew, passenger or
-  troop. `at` is the middle of a flat marker about 3.3 x 6.6 ft that someone lies on, long side along `look`. It is not
-  a bed: draw the bunk as `mesh` parts under it (collision is not needed). Stack bunks at least 2 ft apart. Allow
-  about 1 cubic meter of life support per berth. See `examples/crew-ship.json` (also has crates and a floor hatch for a cargo access room).
-
-* `turret`: a gun outside the hull worked from a screen on an interior wall. Needs sensors, and a troop berth to
-  staff it. `weapon` is energy, ballistic or launcher. `base` swivels about the vertical through `pivot`; `gun`
-  elevates about `gunPivot` and points at the bow (+y); both are given like `mesh` parts. `muzzle` is where shots
-  leave and `sight` is the gunner's camera, above the gun. `gunner` is `{"at": seat on the floor, "screen": point on
-  a wall, "facing": out of that wall, "width": 3, "height": 2}`. Elevation limits are not enforced, so a low turret's barrels can
-  dip into the hull when aimed down; raising it avoids that but looks like a mast. See `examples/turret-ship.json`.
-
-* `decal`: `{"type": "decal", "decal": "shipName", "center": [x,y,z], "facing": [1,0,0], "width": 14, "height": 2.4}`;
-  shipName, empireName, empireFlag or captainName. The game fills them in. Put the whole decal on one flat face.
-* `lens`: a lamp, `"lens": "nav"`, `"strobe"`, `"beacon"` or `"light"` (exterior floodlight only: it flares as brightly as the headlight, so draw indoor fixtures as pale meshes), with `"color"` and `vertices`/`faces` as a mesh.
-* `light`: `{"type": "light", "at": [x,y,z], "color": "#fff1e0", "range": 33}`; add `"aim": [0,1,0]` for a spot. A design holds only one (the headlight).
-* `contrail`: `{"type": "contrail", "at": [x,y,z]}`, an exhaust trail source behind a nozzle.
-* Paint rooms and hulls with a face's `"paint"`. See `examples/finished-ship.json`.
-
-## Textures
-
-* Top-level `"palette"` replaces texture palette entries of the open design, keyed by a face's `"texture"` number (0-14;
-  the palette window numbers them 1-15). An entry is `{"library": "Wall Metal"}` or
-  `{"name": "deck", "png": "<base64>"}`, at most 256 x 256. Entries not named are kept. 1 follows the hull material.
-* A face's `"paint"` covers its texture when opaque; use `"#aarrggbb"` with partial alpha to tint it.
-* A face's `"selfIllumination"` (0 to 1, the designer's Self Illumination finish) keeps it visible without light.
-  Downward faces get very little ambient light and look black indoors; about 0.3 suits ceilings and 0.75 lamp
-  fixtures. It lights nothing else and has no flare.
-* A face with `"fit": true` shows one copy of its texture instead of repeating every 8 ft.
-* `"glassTexture"` sets the slot windows take their tint from.
-* Import sets the palette separately from the parts, so Undo of the import may leave it changed. See
-  `examples/textured-ship.json`.
-* `"hullWrap": "long"` lays hull textures in rows that follow each face's lower fore-and-aft edge, so sloped faces
-  agree with their neighbours. Without it each face lines its texture up with straight up.
-  Faces between two such edges get a whole number of rows: half repeats on hulls, whole ones on room walls.
-* A `door` or `hullDoor` may name a `"texture"` slot: one copy of that texture covers each side of the door.
-
-## Walk paths
-
-* Crew follow paths that meet end to end at exactly the same point; they do not join where paths merely come close.
-* Every door adds its own path through the doorway. Run each room's paths from those ends: an end within 2 ft of one is
-  moved onto it.
-* A file with any `walkPath` is rejected unless all paths, door paths included, form one network.
-* A straight line within one room void needs no path, so berths and stations only need a path end in sight in the same
-  room. Crew beyond the number of stations wait in their quarters.
-
-## Weapons, medical, transporters and troops
-
-* `console`, `deskStation` and `station` also take `"station": "weapon"`, `"medic"`, `"transporter"` or
-  `"powerRelay"` (`deskStation` and `station` as well as the helm, navigator and command).
-* `weapon`: `"bay"` (energy, ballistic, launcher, deployment, tractorBeam, atmosphereCondenser, particleCollector,
-  prospector, siphon or wildcatter), `"emit": [x,y,z]` (outside the hull, where it fires from), `"effect": 1-10`,
-  `"volume"` (cubic meters of the bay, taken from the hull like `"systems"`) and an optional `"ref"`. Needs sensors.
-  A weapon's service panel is `{"type": "panel", "system": "weapon", "station": "<ref>", ...}`.
-* `medic`: `"unit"` (surgery, genetics or cybernetics) and `"patient": {"pose": "lie", "at": [x,y,z], "look":
-  [0,1,0]}`; pose lie, sit or stand. When lying, `at` is on the bed top and `look` points toward the head.
-* `transporter`: `"carries"` (personnel or vehicle), `"pads": [[x,y,z], ...]` and `"effect": 1-10`. One per room void.
-* `troopPost`: `{"type": "troopPost", "at": [x,y,z], "look": [0,1,0], "stance": "stand"}` (or sit).
-* `podBay`: `{"type": "podBay", "at": [x,y,z], "look": [0,1,0]}`, about 16.4 ft square, inside a room void. The game
-  does not use pod bays yet.
-* A face's `"effect"` marks it to animate with a system: weapon1-weapon10 (a weapon station's `"effect"` number),
-  transporterPad1-transporterPad10, ftl1-ftl4, lifeSupport, maneuverDrive, powerPlant, sensor, shield, capacitor or
-  hullFtl.
-
-See `examples/stage1-stations-ship.json`, a plain box ship for testing these.
-
-## Moving between decks, barriers and hull voids
-
-These are `parts` entries. Rooms they refer to by `ref`, and doors referred to by `ref`, must be listed first.
-Walk paths still have to reach each entrance: the whole network must connect.
-
-### turboLift
-
-`{"type": "turboLift", "car": {...}, "void": {...}, "door": {"min", "max"}, "stops": [...]}`
-
-* `car` is a room shape and `void` its room void (a box as `vertices` and `faces`), drawn at one position.
-* `door` is the doorway box at that position, passing through the car wall and the landing wall.
-* `stops` (2 to 16): `{"name": "Deck 1", "offset": [0,0,0], "landing": "Engineering", "ref": "optional"}`. `offset`
-  moves the car from where it was drawn. The landing floor must be level with the bottom of the door box there.
-* Landing doors, door passages and their walk paths are made automatically. Each passage path ends inside the car,
-  so run a walk path in each landing room to the outer end: 3 ft beyond the middle of the doorway, 1.64 ft up.
-
-### stairs
-
-`{"type": "stairs", "from": [x,y,z], "to": [x,y,z], "width": 5.4, "stepHeight": 0.75}`
-
-Draw the stairwell as a room whose void floor slopes from `from` to `to`; people walk on that smooth slope. The
-`stairs` entry adds the visible treads and risers (one thin strip, to save faces) and the walk path up the flight. A stairwell may have a door at each landing.
-See `examples/stage2-stairs-only-ship.json`.
-
-### hatch and ladder
-
-* `{"type": "hatch", "ref": "h", "walls": [below, above], "min", "max"}`: a door lying flat through the ceiling of
-  one room and the floor of the next. It is manual unless `"automatic": true`. `"switches": [above, below]` places the
-  spot a player clicks on each deck (put it on a nearby wall and mark it with a small `mesh`). `"texture"` names a
-  palette slot; give it a hatch picture so it is obvious in the floor (see `examples/stage2-ladder-only-ship.json`).
-* `{"type": "ladder", "bottom", "top", "facing": [0,-1,0], "hatch": "h", "crew": false}`: `bottom` and `top` are points **on** the
-  lower and upper floors. The ladder path is made from 3.5 ft above the first to 4.5 ft above the second, where
-  crew can step off clear of the hatch; walk paths drawn to those spots (at any height up to the path end) are led
-  to the ends. The ladder is made in several pieces, so that crew bumped off it take hold again. Only the pieces from
-  just under the upper deck are linked to the hatch: players can start up from below, and need the hatch open to
-  climb through or to start down. Stand it against a
-  wall, clear of doors, about 1.7 ft out from the rungs. Rungs and rails are ordinary `mesh` parts; end them below
-  the hatch so it closes cleanly. Make the hatch about 6.5 ft square, as on the stock Atlantis, and lead a walk
-  path straight off the top to a spot just past the hatch edge.
-* **A ladder is not a crew route unless `"crew": true`**, because crew often hang up on them. Without
-  it, draw a walk path to the foot only, give every deck crew need stairs or a lift, and end an upper-deck walk path
-  a few feet short of the ladder top so crew nearby head for that. A crew member right at the ladder may still go
-  down it. With `"crew": true`, walk paths are led to both ends.
-
-### barrier
-
-`{"type": "barrier", "min", "max"}` (or `vertices` and `faces`), with optional `opacity` (0.25), `color`, and
-`door` (a door `ref`) with `when` `open` or `closed`. A see-through surface that stops people.
-
-### hullVoid
-
-`{"type": "hullVoid", "min", "max"}` (or `vertices` and `faces`), with optional `door` and `when`. Cancels collision
-with solid geometry inside it: use it for openings, and over decorative detail on the outside of the hull that
-people should not snag on. Where a smooth surface is still wanted there, add a barrier.
-
-Caution: in `main`, a barrier linked to a door does not keep its link state correctly through save and load. See
-`build-notes.md` before relying on one to block a doorway.
+The importer only adds parts; it cannot yet replace, delete or repaint existing ones. Building parts, environment
+voids, editing aids, the designer station and the spacecraft parking spot are left out.
