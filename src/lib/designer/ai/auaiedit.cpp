@@ -340,9 +340,10 @@ namespace
 	}
 }
 
-bool AuAiEdit::HasChanges(const QByteArray& json)
+bool AuAiEdit::UsesExisting(const QByteArray& json)
 {
-	return !QJsonDocument::fromJson(json).object().value("changes").toArray().isEmpty();
+	const QJsonObject root = QJsonDocument::fromJson(json).object();
+	return !root.value("changes").toArray().isEmpty() || root.contains("refs");
 }
 
 bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId& viewerId, Edit& edit, QString& error)
@@ -429,6 +430,32 @@ bool AuAiEdit::Read(const QByteArray& json, const AuScDesign& design, const AuId
 			return false;
 		}
 	}
+	// "refs": {"name": {"id": n, "expect": {...}}}
+	const QJsonObject refs = root.value("refs").toObject();
+	for(QJsonObject::const_iterator ri = refs.constBegin(); ri != refs.constEnd(); ++ri)
+	{
+		const QJsonObject ref = ri.value().toObject();
+		const double number = ref.value("id").toDouble(0);
+		const quint16 id = number >= 1 && number <= 0xffff && number == std::floor(number) ? quint16(number) : 0;
+		const AuScPart* part = id ? parts.value(id) : 0;
+		QString why;
+		if(!part)
+			why = "names a part \"id\" that is not in the design";
+		else if(part->IsSealed() && !part->ArchId().IsNull() && part->ArchId() != viewerId)
+			why = "names a part sealed by another architect";
+		else if(part->IsLocked() || part->IsHidden())
+			why = "names a locked or hidden part; unlock and show it first";
+		else if(deleted.contains(id))
+			why = "names a part that the file deletes";
+		else
+			CheckExpected(ref, *part, why);
+		if(!why.isEmpty())
+		{
+			error = QString("Ref \"%1\" %2.").arg(ri.key(), why);
+			return false;
+		}
+		edit.refs.insert(ri.key(), id);
+	}
 	Warn(design, moved, deleted, edit.warnings);
 	return true;
 }
@@ -440,4 +467,18 @@ void AuAiEdit::Apply(const Edit& edit, AuScDesign& design)
 	AuScParts gone;
 	foreach(quint16 id, edit.deleted)
 		design.PartDelete(id, gone);
+}
+
+void AuAiEdit::AddCuts(const AuScParts& altered, const AuScDesign& design, Edit& edit)
+{
+	QList<quint16> ids = altered.keys();
+	std::sort(ids.begin(), ids.end());
+	foreach(quint16 id, ids)
+	{
+		edit.summary << "Cut an opening in " + Label(id, *design.Parts().value(id));
+		const bool had = edit.changed.contains(id);
+		if(had)
+			delete edit.changed.take(id);		// The cut version already includes any other change.
+		edit.changed.insert(id, altered.value(id)->Clone());
+	}
 }

@@ -39,6 +39,7 @@
 #include "augleffects.h"
 #include "davehicle.h"
 #include <algorithm>
+#include <QDataStream>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -81,6 +82,8 @@ namespace
 
 	// Doors given their own "texture": part id and slot.
 	QHash<quint16, int> doorTextures;
+	// Ids of the parts already in the design, when new parts are read against them.
+	QSet<quint16> present;
 	const double HullVoidInset = 1;			// Feet inside the sides of a hull doorway.
 	const double HullVoidReach = 4.6;		// Feet the hull void extends beyond a hull door, as on shipped designs.
 	const double BunkSpacing = 2;		// Least height between one berth and another above it.
@@ -657,6 +660,28 @@ namespace
 			doorRefs.insert(ref, doorId);
 	}
 
+	// A new opening must not run into an opening or a fitting the design already has.
+	bool ClearOfPresent(const AuScParts& parts, const AuPoint& lo, const AuPoint& hi, QString& error)
+	{
+		foreach(quint16 id, present)
+		{
+			const AuScPart* part = parts.value(id);
+			const bool opening = part->IsDoor() || part->Type() == AuScPart::Part_Window;
+			if(!opening && !part->IsConsole() && part->Type() != AuScPart::Part_Decal
+					&& !dynamic_cast<const AuScScreen*>(part))
+				continue;
+			AuPoint min, max;
+			if(FaceExtents(*part, min, max) && lo.x < max.x - MinEdge && hi.x > min.x + MinEdge && lo.y < max.y - MinEdge
+					&& hi.y > min.y + MinEdge && lo.z < max.z - MinEdge && hi.z > min.z + MinEdge)
+			{
+				error = QString("would cut into the existing %1 (part %2); move it or the new opening")
+						.arg(part->TypeName()).arg(id);
+				return false;
+			}
+		}
+		return true;
+	}
+
 	bool ReadDoor(const QJsonObject& obj, AuScParts& parts, const RoomRefs& rooms, const RoomRefs& hulls, bool toHull,
 			QString& error)
 	{
@@ -697,6 +722,9 @@ namespace
 		AuPoint roomMin, roomMax;
 		parts.value(first)->ModelExtents(roomMin, roomMax);
 		const double roomCenter = throughX ? (roomMin.x + roomMax.x) / 2 : (roomMin.y + roomMax.y) / 2;
+
+		if(!ClearOfPresent(parts, lo, hi, error))
+			return false;
 
 		// Cut the two walls with a temporary door jig, exactly as the designer's jig cut does.
 		AuScDoorJig jig;
@@ -848,6 +876,9 @@ namespace
 					return false;
 				}
 		}
+
+		if(!ClearOfPresent(parts, lo, hi, error))
+			return false;
 
 		// Cut the two walls with a temporary window jig, exactly as the designer's jig cut does.
 		AuScWindowJig jig;
@@ -1122,6 +1153,43 @@ namespace
 
 	// Gives each of those doors one copy of its texture over each side of the whole door, however many faces the cut made of it, and the
 	// ordinary repeat on its edges. Any paint the faces took from the walls is removed.
+	QByteArray FaceKey(const AuScFace& face)
+	{
+		QByteArray key;
+		for(int k=0; k<face.VertexCount(); k++)
+		{
+			const AuScPoint q = face.Vertex(k);
+			key += QByteArray::number(q.x, 'f', 3) + ',' + QByteArray::number(q.y, 'f', 3) + ','
+					+ QByteArray::number(q.z, 'f', 3) + ';';
+		}
+		return key;
+	}
+
+	// The pieces a cut leaves of an existing wall are aligned to the grid as imported walls are. Faces the cut did not
+	// touch keep whatever mapping they had.
+	void RetextureCuts(const AuScPart& before, AuScPart& after)
+	{
+		AuScFaceList old, faces;
+		before.Faces(old);
+		after.Faces(faces);
+		QSet<QByteArray> known;
+		for(AuScFaceList::const_iterator fi = old.cbegin(); fi != old.cend(); ++fi)
+			known.insert(FaceKey(**fi));
+		for(AuScFaceList::iterator fi = faces.begin(); fi != faces.end(); ++fi)
+			if(!known.contains(FaceKey(**fi)))
+				(*fi)->TextureUnwrap((*fi)->TextureIndex(), TextureSize, true,
+						std::fabs((*fi)->FaceNormal().z) > 0.99 ? 1 : 2, AuMatrix4x4());
+		after.SetFaces(faces);
+	}
+
+	QByteArray PartBytes(const AuScPart& part)
+	{
+		QByteArray bytes;
+		QDataStream out(&bytes, QIODevice::WriteOnly);
+		part >> out;
+		return bytes;
+	}
+
 	void TextureDoors(AuScParts& parts)
 	{
 		for(QHash<quint16, int>::const_iterator di = doorTextures.constBegin(); di != doorTextures.constEnd(); ++di)
@@ -1154,6 +1222,8 @@ namespace
 	{
 		for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
 		{
+			if(present.contains(pi.key()))
+				continue;				// Existing walls keep their mapping; see RetextureCuts.
 			AuScPart* part = parts.value(pi.key());
 			const bool glass = part->Type() == AuScPart::Part_Window;
 			if(!glass && !part->IsHullMesh() && !part->IsRoomMesh() && !part->IsDoor() && part->Type() != AuScPart::Part_Mesh)
@@ -2548,6 +2618,8 @@ namespace
 					"3 x 3 ft that passes through the ceiling of one and the floor of the other";
 			return false;
 		}
+		if(!ClearOfPresent(parts, lo, hi, error))
+			return false;
 		AuScDoorJig jig;
 		jig.AddFaces(Box(lo, hi));
 		const quint16 jigId = AddPart(jig, obj, parts, error);
@@ -2877,7 +2949,7 @@ namespace
 		QVector<AuPoint> doorEnds;
 		for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
 		{
-			if(!(*pi)->IsPath())
+			if(!(*pi)->IsPath() || present.contains(pi.key()))
 				continue;
 			all.append(pi.key());
 			const AuScPathSeg seg = (*pi)->PathSegment(0);
@@ -2891,13 +2963,13 @@ namespace
 		}
 		if(manual.isEmpty())
 			return true;				// A file without walk paths of its own is for players only.
-		QList<AuScPathSeg> present;
+		QList<AuScPathSeg> old;
 		if(existing)
 			for(AuScParts::const_iterator pi = existing->cbegin(); pi != existing->cend(); ++pi)
 				if((*pi)->IsPath())
 				{
 					const AuScPathSeg seg = (*pi)->PathSegment(0);
-					present.append(seg);
+					old.append(seg);
 					doorEnds << seg.Loc1() << seg.Loc2();
 				}
 		foreach(quint16 id, manual)
@@ -2941,15 +3013,15 @@ namespace
 
 		QSet<quint16> reached;
 		QList<quint16> todo;
-		if(present.isEmpty())
+		if(old.isEmpty())
 		{
 			todo.append(manual.first());
 			reached.insert(manual.first());
 		}
 		else
 			foreach(quint16 id, all)
-				foreach(const AuScPathSeg& old, present)
-					if(!reached.contains(id) && parts.value(id)->PathSegment(0).IsAt(old))
+				foreach(const AuScPathSeg& there, old)
+					if(!reached.contains(id) && parts.value(id)->PathSegment(0).IsAt(there))
 					{
 						todo.append(id);
 						reached.insert(id);
@@ -3422,7 +3494,8 @@ namespace
 }
 
 bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& error, QHash<QString, quint32>* systems,
-		QHash<int, AuDesignTex>* palette, const AuScParts* existing)
+		QHash<int, AuDesignTex>* palette, const AuScParts* existing, const QHash<QString, quint16>* refs,
+		AuScParts* altered)
 {
 	if(json.size() > MaxFileBytes)
 	{
@@ -3470,7 +3543,7 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 		error = "System volumes cannot be applied here.";
 		return false;
 	}
-	const bool changing = !root.value("changes").toArray().isEmpty();
+	const bool changing = !root.value("changes").toArray().isEmpty() || root.contains("refs");
 	if(changing && !existing)
 	{
 		error = "Changes to existing parts cannot be applied here.";
@@ -3515,6 +3588,37 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 	}
 	wrapLong = hullWrap == "long";
 	RoomRefs rooms, hulls;
+	present.clear();
+	if(changing)
+	{
+		parts = *existing;			// New parts are read among those the design has.
+		for(AuScParts::const_iterator pi = existing->cbegin(); pi != existing->cend(); ++pi)
+			present.insert(pi.key());
+		if(refs)
+			for(QHash<QString, quint16>::const_iterator ri = refs->constBegin(); ri != refs->constEnd(); ++ri)
+			{
+				const AuScPart* part = parts.value(ri.value());
+				const int type = part->Type();
+				if(type == AuScPart::Part_Room || type == AuScPart::Part_Mesh)
+					rooms.insert(ri.key(), ri.value());
+				else if(type == AuScPart::Part_Hull)
+					hulls.insert(ri.key(), ri.value());
+				else if(type == AuScPart::Part_RoomVoid)
+					voidRefs.insert(ri.key(), ri.value());
+				else if(type >= AuScPart::Part_BerthCapt && type <= AuScPart::Part_BerthTroop)
+					berthRefs.insert(ri.key(), ri.value());
+				else if(type == AuScPart::Part_StationFireControl || type == AuScPart::Part_ConsoleFireControl)
+					weaponRefs.insert(ri.key(), ri.value());
+				else if(part->IsDoor())
+					doorRefs.insert(ri.key(), ri.value());
+				else
+				{
+					error = QString("\"refs\" cannot name a %1; use rooms, meshes, hulls, room voids, berths, weapon "
+							"stations or doors.").arg(part->TypeName());
+					return false;
+				}
+			}
+	}
 	for(int i=0; i<array.size(); i++)
 	{
 		QString why;
@@ -3535,6 +3639,25 @@ bool AuAiImport::FromJson(const QByteArray& json, AuScParts& parts, QString& err
 		volumes.insert(bi.key(), bi.value());
 	Retexture(parts, glassTexture);
 	TextureDoors(parts);
+	// Only new parts are returned; existing ones that were cut go into "altered".
+	foreach(quint16 id, present)
+	{
+		AuScParts::iterator pi = parts.find(id);
+		const AuScPart* before = existing->value(id);
+		if(PartBytes(**pi) != PartBytes(*before))
+		{
+			if(!altered)
+			{
+				error = "Existing parts cannot be altered here.";
+				return false;
+			}
+			RetextureCuts(*before, **pi);
+			altered->insert(id, (*pi)->Clone());
+		}
+		delete *pi;
+		parts.erase(pi);
+	}
+	present.clear();
 	if(palette)
 		*palette = textures;
 	if(systems)

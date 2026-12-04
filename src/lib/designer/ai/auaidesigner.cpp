@@ -53,6 +53,7 @@ void AuAiDesigner::Apply(DaDesigner& d, const AuId& archId, const AuScParts& cha
 			nuPartIds.insert(pi.key(), d.m_Design->PartAdd(**pi, uadd.Parts()));
 	}
 	d.m_Design->FixPartAssociations(nuPartIds);
+	uadd.Parts().FixPartAssociations(nuPartIds);	// The copies Redo restores need the links too.
 
 	const bool modified = !uchg.Parts().empty() || !udel.Parts().empty() || !uadd.Parts().empty()
 			|| !uunique.Parts().empty();

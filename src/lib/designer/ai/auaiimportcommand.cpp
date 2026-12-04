@@ -185,7 +185,7 @@ void AuAiExport::RunImportCommand(AuDesignerView* view)
 	// Changes to existing parts are read first, so that new parts are read against the design they leave.
 	QString error;
 	AuAiEdit::Edit edit;
-	const bool changing = AuAiEdit::HasChanges(json);
+	const bool changing = AuAiEdit::UsesExisting(json);
 	QStringList problemsBefore;
 	if(changing)
 	{
@@ -200,14 +200,23 @@ void AuAiExport::RunImportCommand(AuDesignerView* view)
 		AuAiEdit::Apply(edit, *copy);
 	}
 
-	AuScParts parts;
+	AuScParts parts, altered;
 	QHash<QString, quint32> systems;
 	QHash<int, AuDesignTex> palette;
-	if(!AuAiImport::FromJson(json, parts, error, &systems, &palette, changing ? &copy->Parts() : 0))
+	if(!AuAiImport::FromJson(json, parts, error, &systems, &palette, changing ? &copy->Parts() : 0, &edit.refs, &altered))
 	{
 		QMessageBox::warning(view, title, error);
 		delete copy;
 		return;
+	}
+
+	// Walls that openings were cut into replace their old versions, on the copy as in the designer.
+	if(!altered.isEmpty())
+	{
+		AuAiEdit::Edit cuts;
+		cuts.changed = altered;
+		AuAiEdit::Apply(cuts, *copy);
+		AuAiEdit::AddCuts(altered, *copy, edit);
 	}
 
 	// Try everything on the copy first, so that nothing is imported if the design properties cannot be applied.
@@ -242,10 +251,8 @@ void AuAiExport::RunImportCommand(AuDesignerView* view)
 		auApp->DesignerSetTexturePalette(texturePalette);
 
 	// One call, so that one Undo reverses all the part changes. Undo does not cover design properties.
-	if(changing)
-		AuAiDesigner::Apply(edit.changed, edit.deleted, parts);
-	else
-		auApp->DesignerAddParts(parts);
+	// (Even plain additions go this way: after the designer's own AddParts, Redo loses the links between new parts.)
+	AuAiDesigner::Apply(edit.changed, edit.deleted, parts);
 
 	if(!systems.isEmpty())
 		ApplyWhenAdded(view, systems, expected, title, 50);

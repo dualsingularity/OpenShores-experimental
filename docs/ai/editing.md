@@ -1,6 +1,7 @@
 # Changing existing parts
 
-An AI import file may carry a `"changes"` list that repaints, moves or deletes parts already in the design. Read this
+An AI import file may carry a `"changes"` list that repaints, moves or deletes parts already in the design, and `"refs"` that let new
+parts cut into or attach to existing ones. Read this
 before writing one, especially before touching doors or windows.
 
 ## Workflow
@@ -43,6 +44,34 @@ new parts are added.
 
 Locked parts, hidden parts and parts sealed by another architect cannot be changed.
 
+## Cutting and attaching to existing parts
+
+Name existing parts in a top-level `"refs"`, then use those names in `parts` wherever an ordinary import takes a name
+given earlier with `"ref"`:
+
+```json
+{"format": "openshores-ai-import", "version": 1,
+ "refs": {
+   "lounge":   {"id": 4, "expect": {"type": "Room", "min": [-16,-12,0.5], "max": [16,12,11]}},
+   "quarters": {"id": 6, "expect": {"type": "Room", "min": [-16,-34,0.5], "max": [16,-12,11]}}
+ },
+ "parts": [
+   {"type": "door", "walls": ["lounge", "quarters"], "min": [6,-15,0.5], "max": [12,-11,9.5], "automatic": true}
+ ]}
+```
+
+* `id` and `expect` follow the same rules as in `changes`. A file may use `refs`, `changes` or both; changes are made
+  first, so a ref quotes the part as exported but the new parts see it as changed.
+* Rooms and meshes serve as walls for doors, hull doors, windows and wall panels; hulls for hull doors and windows;
+  room voids, berths, weapon parts and doors wherever a part asks for one by name. Other types cannot be referred to.
+* Mind the order in `walls`: they are the two walls the box actually passes through, as in an ordinary import. A door
+  between the wrong pair of rooms is refused as "could not be cut".
+* A new opening may not overlap an existing door, hull door, window, wall panel, screen or decal.
+* An existing wall that gets an opening keeps its id and the textures and paint of untouched faces. The faces the cut
+  creates are mapped to the grid. The summary lists each wall cut, and the same single Undo restores it.
+* As with any new door, add walk paths in the rooms ending where the door's own path ends, leading from the
+  existing paths. Importing the same file twice is refused, because the new door would overlap the first.
+
 ## What does not follow a change
 
 The importer changes only the parts named. Work out the rest from the export.
@@ -77,8 +106,9 @@ the hull for a hull door) whose faces surround its `min`/`max` box. A window has
 
 **Moving a door or window**
 
-Moving the part alone is only right when the holes already match its new place. A new hole cannot yet be cut in an
-existing wall. Instead, in one file:
+Moving the part alone is only right when the holes already match its new place. A new door can be cut into an
+existing wall with `refs`, but the old hole cannot yet be filled automatically. If the old hole may be patched by hand,
+delete as above and add the new door with `refs`, in one file. For a clean wall instead, in one file:
 
 1. Delete the door or window, its linked parts, and each wall part it is set in. Delete anything linked to those walls.
 2. Add replacement walls without that hole (`room` and `hull` with a `ref`), then the `door`, `hullDoor` or `window`
@@ -92,5 +122,4 @@ Tell the user this rebuilds walls, and propose it before writing the file.
 ## Not yet possible
 
 * Replacing a part's shape while keeping its id.
-* New parts that must refer to an existing one: doors and windows in existing walls, wall panels, desk stations and
-  other fittings that need a wall listed in the same file, berth names for existing berths.
+* Filling an old opening automatically.
