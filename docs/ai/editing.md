@@ -151,6 +151,55 @@ walls, and propose it before writing the file.
 * A console, berth, screen, panel or decal must keep the surface it lies against, or be deleted in the same file.
 * Voids, walk paths, lights, furniture and hull volume do not follow. Check them.
 
+## When an edit is refused
+
+Nothing is applied when a file is refused, and only the first problem is reported, so expect to fix and retry. Do not
+work around a lock or seal. Tell the user before using any workaround that rebuilds walls or deletes something.
+
+| The message says | Workaround |
+|---|---|
+| does not match where the part is now / expects a "…" but the part is a "…" / not in the design | Export again and take every id, type and extent from the new export. A file already applied is refused this way |
+| is linked to … Delete it as well | `delete` the linked part too, or use `removeOpening` for a door, which takes them itself |
+| goes with a removed opening, but is locked, hidden or also changed | Drop your other change to that part, or ask the user to unlock or show it |
+| names a locked or hidden part / is set in … which is locked or hidden | Ask the user to unlock and show it, then export again |
+| sealed by another architect | Leave it alone. Design around it |
+| is slanted / is not a plain rectangle / has no hole in any wall that this can recognize | Rebuild the walls: see "Rebuilding around an opening that cannot be filled" |
+| shares its opening with … remove that as well | Add a `removeOpening` for that part in the same file. If that one is refused too, rebuild the walls |
+| has linings running further than a doorway should | Rebuild the walls |
+| has no surfaces to show where its opening is | Ask the user to set the door to its closed state, then export again |
+| turbolift door, whose opening cannot be filled yet | Ask the user to change the lift in the designer. Rebuilding a lift by file is untested |
+| replaces a part that … is set in | `removeOpening` that door or window in the same file (or rebuild as below) and cut it again in `parts` |
+| would leave … without the surface it is on | Keep a face where the fitting touches, or `delete` the fitting and add it again against the new shape (berth names, panels and decals through `refs`) |
+| replaces a part that the file also changes or deletes | Put everything into `shape` (position, textures, paint) and drop the other change |
+| can only replace the shape of a room, mesh or hull | `delete` the part and its linked parts, and add a new one |
+| has a bad "shape" | Fix it by the rules for imported shapes: flat convex faces of 3 or 4 corners, closed solid for a hull |
+| would cut into the existing … | Move the new opening, or `removeOpening` / `delete` what is in the way in the same file |
+| could not be cut | Check that `walls` names the two walls the box really passes through, that it goes completely through both, starts at floor level (doors) and stays clear of floor, ceiling and corners |
+| "refs" cannot name a … | Only rooms, meshes, hulls, room voids, berths, weapon stations and doors can be referred to. Add a new part instead |
+| walk paths are not one network | Make each group of new paths start exactly on an end of an existing path (copy it from the export) |
+| changes nothing | The part is already so, or cannot be changed that way. Remove that change |
+| cannot repaint a void or a path | Remove that change; players never see them |
+| only available in the offline designer | Ask the user to open the design offline |
+
+### Rebuilding around an opening that cannot be filled
+
+For a slanted canopy window and the like. The walls it sits in get their shapes again without the hole, keeping their
+ids. In one file:
+
+1. List the walls the opening passes through, and every other door and window in those walls.
+2. `delete` the opening that cannot be filled, and its linked parts.
+3. `removeOpening` every other door and window in those walls. This also closes their holes in neighboring walls,
+   which is needed before they can be cut again.
+4. `replace` each wall from step 1 with its whole shape, without any holes or linings. The export shows the cut faces:
+   work out the plain shape from them, or use the file the ship was first imported from if it still matches.
+5. Name those walls, and the neighbors, in `"refs"` (quoting them as exported). In `parts`, cut every door and window
+   again, including the one you wanted to change. Restore their groups, textures and settings.
+6. Check walk paths, then fittings, voids and lights on the rebuilt walls.
+
+This was tested on the Linux harness with `examples/canopy-ship.json`, cutting every opening including the canopy
+window again after replacing the bridge room and hull, with one Undo reversing it. If the plain
+shape cannot be worked out reliably from the export, ask the user to make the change in the designer instead.
+
 ## Not yet possible
 
 * Filling slanted or irregular openings.
