@@ -11,8 +11,8 @@ without it. Keep this list current; it is what must be carried over to a new cop
 | `src/lib/data/designs/auscreport.h` | Read-only `IdlePowerNoShields()` | That figure in Export for AI |
 
 `resources/runtime/client/GD` also differs from `main` by one byte (version 8 to 9, commit 54264f9). It is not part of
-AI assistance, and whether it is needed or safe to share has not been established. Leave it out of anything merged into
-or shared with the public branches until it has.
+AI assistance; it was changed to resolve a launch error. Revisit it when moving to the newer OpenShores source, which
+may make it unnecessary. Until then, leave it out of anything merged into or shared with the public branches.
 
 The `friend` lines depend on these private names: `AuApp::m_I`; `DaDesigner::m_Design`, `m_EnvLock` and
 `SetPartChangeTimesNoLock`. `AuAiDesigner` mirrors `DaDesigner::AddParts`, so compare the two after updating the source.
