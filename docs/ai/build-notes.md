@@ -54,3 +54,9 @@ shows 74 on its hull door barriers.
 * **NPC walk paths:** needed for NPCs only; path ends must meet to connect.
 * **Helm:** imported as a swivel `console`. Without one, preview starts at the design origin.
 * **Other stations and systems:** not imported yet. Add them and allocate hull volume in the designer.
+
+## Finishing details to revisit
+
+* **Desk station screens float slightly** off their furniture: about 0.08 ft on `deskStation` (as on the sample it was
+  measured from) and 0.05 ft in `examples/custom-desk.json`. Both work. On a `station`, put the screen closer to the
+  surface to reduce the gap, leaving enough to avoid flicker.
