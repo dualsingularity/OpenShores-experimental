@@ -1118,13 +1118,14 @@ namespace
 			AuPoint lo, hi;
 			faces.Extents(lo, hi);
 			const bool throughX = hi.x - lo.x < hi.y - lo.y;
+			const bool flat = hi.z - lo.z < std::min(hi.x - lo.x, hi.y - lo.y);	// A floor hatch.
 			for(AuScFaceList::iterator fi = faces.begin(); fi != faces.end(); ++fi)
 			{
 				const AuPoint n = (*fi)->FaceNormal();
 				const quint8 tex = quint8(di.value());
 				(*fi)->SetPaint(QColor(0, 0, 0, 0));
 				(*fi)->TextureUnwrap(tex, TextureSize, true, std::fabs(n.z) > 0.99 ? 1 : 2, AuMatrix4x4());
-				if(std::fabs(throughX ? n.x : n.y) > 0.9)
+				if(std::fabs(flat ? n.z : throughX ? n.x : n.y) > 0.9)
 					FitTexture(**fi, lo, hi);
 			}
 			door->SetFaces(faces);
@@ -2439,9 +2440,31 @@ namespace
 			error = "could not be cut; the box must pass completely through both the ceiling and the floor";
 			return false;
 		}
+		// One switch for each deck, where a player clicks to work the hatch. By default over and under its middle.
+		AuPoint upper((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, hi.z), lower(upper.x, upper.y, lo.z - 4);
+		if(obj.contains("switches"))
+		{
+			const QJsonArray at = obj.value("switches").toArray();
+			if(at.size() != 2 || !ReadPoint(at[0], upper) || !ReadPoint(at[1], lower))
+			{
+				error = "needs \"switches\" to be two points: one for the deck above and one for the deck below";
+				return false;
+			}
+		}
+		parts.value(doorId)->SetDoorOpLocs(upper, lower);
+		if(obj.contains("texture"))
+		{
+			const int slot = obj.value("texture").toInt(-1);
+			if(slot < 0 || slot > 14)
+			{
+				error = "has a texture slot outside 0 to 14";
+				return false;
+			}
+			doorTextures.insert(doorId, slot);
+		}
 		parts.value(doorId)->SetState(AuScDoor::Closed);
 		parts.value(doorId)->SetGroupName(obj.value("group").toString().left(64));
-		parts.value(doorId)->SetDoorProperties(obj.value("automatic").toBool(true) ? Qt::Checked : Qt::Unchecked,
+		parts.value(doorId)->SetDoorProperties(obj.value("automatic").toBool(false) ? Qt::Checked : Qt::Unchecked,
 				Qt::PartiallyChecked, Qt::PartiallyChecked, Qt::PartiallyChecked);
 		NoteDoorRef(obj, doorId);
 		AuScFaceList faces = Box(AuPoint(lo.x + 0.25, lo.y + 0.25, lo.z - 1), AuPoint(hi.x - 0.25, hi.y - 0.25, hi.z + 0.2));
@@ -2644,25 +2667,26 @@ namespace
 		}
 		const AuPoint side(-run.y / length * width / 2, run.x / length * width / 2, 0);
 		const double rise = (to.z - from.z) / count;
-		const int corners[6][4] = {{0,2,3,1}, {4,5,7,6}, {0,1,5,4}, {2,6,7,3}, {0,4,6,2}, {1,3,7,5}};
-		QJsonArray vertices, faces;
+		// One folded strip: a riser and a tread for each step, and a last half riser up to the top landing. The treads
+		// straddle the ramp, so the void floor carries the walker and no hidden faces are spent on solid steps.
+		QList<QPair<double, double> > profile;		// How far along the run, and height.
 		for(int i=0; i<count; i++)
 		{
-			const double bottom = from.z + rise * (i - 0.5) - 0.06, top = from.z + rise * (i + 0.5);	// Neighbors share no corner.
-			for(int c=0; c<8; c++)
-			{
-				const double t = double(i + (c & 2 ? 1 : 0)) / count;
-				const double w = c & 1 ? -1 : 1;
+			const double height = from.z + rise * (i + 0.5);
+			profile << qMakePair(double(i) / count, height - rise) << qMakePair(double(i) / count, height);
+		}
+		profile << qMakePair(1.0, to.z - rise / 2) << qMakePair(1.0, to.z);
+		QJsonArray vertices, faces;
+		for(int i=0; i<profile.size(); i++)
+		{
+			const double t = profile[i].first;
+			for(int w=-1; w<=1; w+=2)
 				vertices.append(QJsonArray() << from.x + run.x * t + side.x * w << from.y + run.y * t + side.y * w
-						<< (c & 4 ? top : bottom));
-			}
-			for(int f=0; f<6; f++)
+						<< profile[i].second);
+			if(i)
 			{
-				QJsonArray v;
-				for(int k=0; k<4; k++)
-					v.append(i * 8 + corners[f][k]);
 				QJsonObject face;
-				face.insert("v", v);
+				face.insert("v", QJsonArray() << i*2 - 2 << i*2 << i*2 + 1 << i*2 - 1);
 				face.insert("paint", obj.value("paint").toString("#7d838c"));
 				faces.append(face);
 			}

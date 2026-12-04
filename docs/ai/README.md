@@ -194,15 +194,19 @@ Walk paths still have to reach each entrance: the whole network must connect.
 `{"type": "stairs", "from": [x,y,z], "to": [x,y,z], "width": 5.4, "stepHeight": 0.75}`
 
 Draw the stairwell as a room whose void floor slopes from `from` to `to`; people walk on that smooth slope. The
-`stairs` entry adds the visible steps and the walk path up the flight. A stairwell may have a door at each landing.
+`stairs` entry adds the visible treads and risers (one thin strip, to save faces) and the walk path up the flight. A stairwell may have a door at each landing.
 See `examples/stage2-stairs-only-ship.json`.
 
 ### hatch and ladder
 
 * `{"type": "hatch", "ref": "h", "walls": [below, above], "min", "max"}`: a door lying flat through the ceiling of
-  one room and the floor of the next.
+  one room and the floor of the next. It is manual unless `"automatic": true`. `"switches": [above, below]` places the
+  spot a player clicks on each deck (put it on a nearby wall and mark it with a small `mesh`). `"texture"` names a
+  palette slot; give it a hatch picture so it is obvious in the floor (see `examples/stage2-ladder-only-ship.json`).
 * `{"type": "ladder", "bottom", "top", "facing": [0,-1,0], "hatch": "h"}`: `bottom` and `top` are 1.64 ft above
-  each floor. Walk paths must end on both points. Rungs and rails are ordinary `mesh` parts.
+  each floor. Walk paths must end on both points. A ladder linked to a hatch can only be climbed (`E`) while the
+  hatch is open. Stand it against a wall, clear of doors, with `bottom` about 1.7 ft out from the rungs. Rungs and
+  rails are ordinary `mesh` parts; end them below the hatch so it closes cleanly.
 
 ### barrier
 
