@@ -43,7 +43,7 @@
 namespace
 {
 	const int MaxFileBytes = 4 * 1024 * 1024;
-	const int MaxParts = 128;
+	const int MaxParts = 512;
 	const int MaxVertices = 4000;
 	const int MaxFaces = 4000;
 	const int MaxVoidFaces = 64;
@@ -1087,11 +1087,11 @@ namespace
 	}
 
 	// True if a mesh face lies flat just behind "p", facing the same way as "normal".
-	bool Backed(const AuScParts& parts, const AuPoint& p, const AuPoint& normal)
+	bool Backed(const AuScParts& parts, const AuPoint& p, const AuPoint& normal, bool orHull = false)
 	{
 		for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); ++pi)
 		{
-			if((*pi)->Type() != AuScPart::Part_Mesh && !(*pi)->IsRoomMesh())
+			if((*pi)->Type() != AuScPart::Part_Mesh && !(*pi)->IsRoomMesh() && !(orHull && (*pi)->IsHullMesh()))
 				continue;
 			AuScFaceList faces;
 			(*pi)->Faces(faces);
@@ -1467,11 +1467,192 @@ namespace
 		return AddPart(turret, obj, parts, error);
 	}
 
+	// One of the designer's decals, flat on a surface. The game fills in the name or flag.
+	bool ReadDecal(const QJsonObject& obj, AuScParts& parts, QString& error)
+	{
+		AuPoint wall, facing;
+		if(!ReadPoint(obj.value("center"), wall) || !ReadPoint(obj.value("facing"), facing)
+				|| std::fabs(facing.z) > MinEdge || Length(facing) < MinEdge)
+		{
+			error = "needs \"center\", a point on a surface, and \"facing\", a level direction out of it";
+			return false;
+		}
+		const double len = Length(facing);
+		facing = AuPoint(facing.x / len, facing.y / len, 0);
+		const double width = obj.value("width").toDouble(0), height = obj.value("height").toDouble(0);
+		if(width < 0.5 || width > 60 || height < 0.25 || height > 30)
+		{
+			error = "needs \"width\" of 0.5 to 60 ft and \"height\" of 0.25 to 30 ft";
+			return false;
+		}
+		AuScShipName shipName;
+		AuScEmpireName empireName;
+		AuScEmpireFlag empireFlag;
+		AuScCaptName captainName;
+		AuScScreen* decal = 0;
+		const QString kind = obj.value("decal").toString();
+		if(kind == "shipName")
+			decal = &shipName;
+		else if(kind == "empireName")
+			decal = &empireName;
+		else if(kind == "empireFlag")
+			decal = &empireFlag;
+		else if(kind == "captainName")
+			decal = &captainName;
+		else
+		{
+			error = "needs \"decal\": shipName, empireName, empireFlag or captainName";
+			return false;
+		}
+		const AuPoint up(0, 0, 1);
+		const AuPoint across = Cross(up, facing);
+		const AuPoint center(wall.x + facing.x*PanelLift, wall.y + facing.y*PanelLift, wall.z);
+		for(int i=0; i<5; i++)
+		{
+			const double a = i ? (i & 1 ? 0.49 : -0.49) * width : 0, b = i ? (i > 2 ? 0.49 : -0.49) * height : 0;
+			if(!Backed(parts, AuPoint(center.x + across.x*a, center.y + across.y*a, center.z + b), facing, true))
+			{
+				error = "is not wholly on one flat surface listed earlier, clear of openings and edges";
+				return false;
+			}
+		}
+		const AuPoint corner1(center.x - across.x*width/2, center.y - across.y*width/2, center.z - height/2);
+		const AuPoint corner2(center.x + across.x*width/2, center.y + across.y*width/2, center.z + height/2);
+		decal->MakeScreen(corner1, corner2, AuMatrix4x4(center, across, up));
+		decal->FlattenVertices();
+		return AddPart(*decal, obj, parts, error);
+	}
+
+	bool ReadColor(const QJsonObject& obj, const char* fallback, QColor& color, QString& error)
+	{
+		color = QColor(obj.value("color").toString(fallback));
+		if(!color.isValid())
+			error = "has a bad \"color\"; use \"#rrggbb\"";
+		return color.isValid();
+	}
+
+	// An exterior lamp, shaped like a mesh: a navigation light, a strobe, a rotating beacon or a plain lamp.
+	bool ReadLens(const QJsonObject& obj, AuScParts& parts, QString& error)
+	{
+		QColor color;
+		AuScFaceList faces;
+		QJsonObject wrapper;
+		wrapper["shape"] = obj;
+		if(!ReadColor(obj, "#ffffff", color, error) || !ReadTurretMesh(wrapper, "shape", faces, error))
+			return false;
+		const QString kind = obj.value("lens").toString();
+		if(kind == "nav")
+		{
+			AuScNavLightLens lens;
+			lens.SetColor(color);
+			lens.AddFaces(faces);
+			return AddPart(lens, obj, parts, error);
+		}
+		if(kind == "strobe")
+		{
+			AuScStrobeLens lens;
+			lens.SetColor(color);
+			lens.AddFaces(faces);
+			return AddPart(lens, obj, parts, error);
+		}
+		if(kind == "beacon")
+		{
+			AuScRotatingBeaconLens lens;
+			lens.SetColor(color);
+			lens.SetLightRotationAxis(AuPoint(0, 0, 1));
+			lens.AddFaces(faces);
+			return AddPart(lens, obj, parts, error);
+		}
+		if(kind == "light")
+		{
+			AuScLightLens lens;
+			lens.AddFaces(faces);
+			lens.SetLightColor(color);
+			return AddPart(lens, obj, parts, error);
+		}
+		error = "needs \"lens\": nav, strobe, beacon or light";
+		return false;
+	}
+
+	// A light source: shines all ways, or as a spot toward "aim".
+	bool ReadLight(const QJsonObject& obj, AuScParts& parts, QString& error)
+	{
+		AuPoint at;
+		QColor color;
+		if(!ReadPoint(obj.value("at"), at))
+		{
+			error = "needs \"at\", three numbers";
+			return false;
+		}
+		if(!ReadColor(obj, "#fff1e0", color, error))
+			return false;
+		const double range = obj.value("range").toDouble(33);
+		if(range < 3 || range > 700)
+		{
+			error = "needs \"range\" of 3 to 700 ft";
+			return false;
+		}
+		for(AuScParts::const_iterator pi = parts.cbegin(); pi != parts.cend(); pi++)
+		{
+			if((*pi)->Type() == AuScPart::Part_LightBulb)
+			{
+				error = "is a second light; a design holds only one. Use \"lens\" parts for other lamps";
+				return false;
+			}
+		}
+		const bool spot = obj.contains("aim");
+		AuScLightBulb bulb;
+		// Outer and inner cones of 60 and 20 degrees, as the designer's own spot lights have.
+		bulb.SetLight(color, 0.005f, float(1 / (range * range)), spot ? 0.5f : -1.f, spot ? 0.939692621f : -1.f);
+		if(spot)
+		{
+			AuPoint aim;
+			if(!ReadPoint(obj.value("aim"), aim) || Length(Cross(AuPoint(0, 0, 1), aim)) < MinEdge)
+			{
+				error = "needs \"aim\" to be a direction that is not straight up or down";
+				return false;
+			}
+			const double len = Length(aim);
+			const AuPoint x(aim.x / len, aim.y / len, aim.z / len);
+			AuPoint y = Cross(AuPoint(0, 0, 1), x);
+			const double ylen = Length(y);
+			y = AuPoint(y.x / ylen, y.y / ylen, y.z / ylen);
+			AuMatrix4x4 plane(at, x, y);
+			plane.RotateZ(-PI/2);
+			bulb.MakeIcon(plane);
+		}
+		else
+			bulb.MakeIcon(at, 0, AuMatrix4x4());
+		return AddPart(bulb, obj, parts, error);
+	}
+
+	// Where an exhaust trail comes from.
+	bool ReadContrail(const QJsonObject& obj, AuScParts& parts, QString& error)
+	{
+		AuPoint at;
+		if(!ReadPoint(obj.value("at"), at))
+		{
+			error = "needs \"at\", three numbers";
+			return false;
+		}
+		AuScContrailEmitter emitter;
+		emitter.MakeIcon(at, 0, AuMatrix4x4());
+		return AddPart(emitter, obj, parts, error);
+	}
+
 	bool ReadPart(const QJsonObject& obj, AuScParts& parts, RoomRefs& rooms, RoomRefs& hulls, QString& error)
 	{
 		const QString type = obj.value("type").toString();
 		if(type == "walkPath")
 			return ReadWalkPath(obj, parts, error);
+		if(type == "decal")
+			return ReadDecal(obj, parts, error);
+		if(type == "lens")
+			return ReadLens(obj, parts, error);
+		if(type == "light")
+			return ReadLight(obj, parts, error);
+		if(type == "contrail")
+			return ReadContrail(obj, parts, error);
 		if(type == "turret")
 			return ReadTurret(obj, parts, error);
 		if(type == "berth")
@@ -1490,7 +1671,7 @@ namespace
 			return ReadDoor(obj, parts, rooms, hulls, type == "hullDoor", error);
 		if(type == "window")
 			return ReadWindow(obj, parts, rooms, hulls, error);
-		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor, window, console, deskStation, station, panel, berth, turret or walkPath";
+		error = "has an unknown type; use hull, roomVoid, mesh, room, door, hullDoor, window, console, deskStation, station, panel, berth, turret, decal, lens, light, contrail or walkPath";
 		return false;
 	}
 }
