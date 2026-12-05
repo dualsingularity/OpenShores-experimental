@@ -547,6 +547,11 @@ public:	// Methods
 	// Returns hit points for a given volume of hull in cubic meters, adjusted for quality, streamlining and armor level.
 	quint32 HullVolumeHits(quint32 volumeCuM) const;
 
+	inline double IdlePowerNoShields() const
+	{
+		return m_IdlePowerNoShields;
+	}
+
 	inline double IdlePowerWithShields() const
 	{
 		return m_IdlePowerWithShields;

@@ -5,6 +5,7 @@
 // All rights reserved.
 //-+---+---+---+---+---+---+---+---+---|---+---+---+---+---+---+-==+---+---+---|---+---+---+---+---+---+---+---+---+---+---+---+---|
 
+#include "auaimenu.h"
 #include "audesignerframe.h"
 //
 #include "auabout.h"
@@ -3877,6 +3878,8 @@ void AuDesignerFrame::CreateDesignerMenu()
 
 		m_Designer_ExportSTL = fileMenu->addAction(QIcon(":data/ScMesh.png"), tr("&Export STL..."), m_View,
 				SLOT(DesignerExportSTL()));
+
+		AuAiMenu::Add(fileMenu, m_View);
 
 		fileMenu->addSeparator();
 

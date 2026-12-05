@@ -51,6 +51,7 @@ class QKeyEvent;
 class AUCLIENT_DLL AuApp : public QApplication
 {
 	Q_OBJECT;
+	friend class AuAiDesigner;		// AI assistance, in designer/ai: reaches the offline designer.
 public:
 	enum RUNSTATE
 	{
